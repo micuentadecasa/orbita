@@ -1,0 +1,27 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type { ProjectView } from '../core/projects/types';
+import type { ConnectionResult, OrbitaBridge } from '../core/bridge';
+
+contextBridge.exposeInMainWorld('orbita', {
+  getProjectView: (): Promise<ProjectView> => ipcRenderer.invoke('orbita:get-project-view'),
+  selectArea: (areaId: string) => ipcRenderer.invoke('orbita:select-area', areaId),
+  getProjects: () => ipcRenderer.invoke('orbita:get-projects'),
+  selectProject: (id: string) => ipcRenderer.invoke('orbita:select-project', id),
+  addProject: () => ipcRenderer.invoke('orbita:add-project'),
+  onProjectView: (listener: (view: ProjectView) => void) => {
+    const handler = (_event: IpcRendererEvent, view: ProjectView) => listener(view);
+    ipcRenderer.on('orbita:project-view', handler);
+    return () => { ipcRenderer.removeListener('orbita:project-view', handler); };
+  },
+  connectCodex: (): Promise<ConnectionResult> => ipcRenderer.invoke('orbita:connect-codex'),
+  restoreSession: (): Promise<ConnectionResult | null> => ipcRenderer.invoke('orbita:restore-session'),
+  cancelConnection: (): Promise<void> => ipcRenderer.invoke('orbita:cancel-connect'),
+  sendCommand: (text: string) => ipcRenderer.invoke('orbita:send-command', text),
+  cancelCommand: (): Promise<void> => ipcRenderer.invoke('orbita:cancel-command'),
+  undoDiagram: (): Promise<{ status: 'completed' | 'error'; message: string }> => ipcRenderer.invoke('orbita:undo-diagram'),
+  selectDiagram: (id: string): Promise<{ status: 'completed' | 'error'; message: string }> => ipcRenderer.invoke('orbita:select-diagram', id),
+  selectDocument: (name: string): Promise<{ status: 'completed' | 'error'; message: string }> => ipcRenderer.invoke('orbita:select-document', name),
+  cancelEdit: (): Promise<{ status: 'completed' | 'error'; message: string }> => ipcRenderer.invoke('orbita:cancel-edit'),
+  transcribeVoice: (audio: ArrayBuffer) => ipcRenderer.invoke('orbita:transcribe-voice', audio),
+  exportArtifact: (format: 'png' | 'html', pngDataUrl?: string) => ipcRenderer.invoke('orbita:export-artifact', format, pngDataUrl),
+} satisfies OrbitaBridge);

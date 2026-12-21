@@ -1,0 +1,31 @@
+{
+  "name": "orbita-studio",
+  "productName": "Órbita Studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Órbita Studio · ventana mínima del producto",
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "dev": "npm run build && electron .",
+    "build": "npm run typecheck && tsc -p tsconfig.json && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
+    "test": "npm run build && node --test tests/unit/*.test.cjs",
+    "test:e2e": "npm run build && node tests/e2e/window.test.cjs",
+    "smoke:omp": "node scripts/smoke-omp.cjs"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.4.1",
+    "@types/node": "^22.15.21",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "electron": "^36.3.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.3"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}
