@@ -445,8 +445,12 @@ function App() {
                   {activeDocument.description ? ` · ${activeDocument.description}` : ''}
                   {activeDocument.artifactClass ? ` · ${activeDocument.artifactClass === 'canonical' ? 'canónico' : 'temporal'}` : ''}
                 </p>
-                {activeDocument.format === 'html' && <p className="muted artifact-meta">Vista previa segura: el HTML no se ejecuta dentro de Órbita. El archivo conserva los SVG embebidos del área.</p>}
-                <pre className="project-document">{activeDocument.text}</pre>
+                {activeDocument.format === 'html' && <p className="muted artifact-meta">Vista previa segura: el HTML se renderiza aislado, sin scripts ni acceso a Órbita.</p>}
+                {activeDocument.format === 'html' ? (
+                  <iframe className="html-preview" title={activeDocument.name} srcDoc={activeDocument.text} sandbox="" />
+                ) : (
+                  <pre className="project-document">{activeDocument.text}</pre>
+                )}
               </>
             )
           ) : <p className="lead" role="status">{projectError || project?.message || 'Cargando documentos autorizados…'}</p>}

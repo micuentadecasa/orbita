@@ -129,4 +129,6 @@ T01 continúa pendiente de cierre: verificar expiración, falta de cuota y cierr
 - Se convirtió desde la app `Flux · arquitectura y operación` en `Flux · arquitectura y operación.html`, un artefacto persistente con vista previa segura y 2 SVG embebidos del área Arquitectura; no se ejecuta HTML generado dentro de Órbita.
 - Verificación real: el artefacto tiene extensión `.html`, contiene `<!doctype html>`, dos etiquetas `<svg>` y conserva el documento origen en `sourceArtifactName`; permanece separado del documento de sesión textual.
 - El commit `f8d50466a5` se publicó en `git@github.com:micuentadecasa/orbita.git` en `main` mediante `--force-with-lease`, sustituyendo el commit inicial remoto porque el usuario lo autorizó.
+- Se corrigió la vista del HTML: los artefactos `.html` ya no muestran código fuente; se renderizan en un `iframe sandbox` sin scripts ni acceso IPC. El HTML generado añade CSP estricta y conserva los SVG inline.
+- Verificación real: `Flux · arquitectura y operación.html` mostró su título, contenido y 2 SVG dentro del iframe; `sandbox` no tiene permisos adicionales. Build/typecheck, 29 pruebas y E2E pasan.
 - Próximo paso: seguir con la revisión de la vista HTML y su exportación a una ruta elegida por el usuario.
