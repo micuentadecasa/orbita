@@ -1,9 +1,11 @@
-import { Tldraw, createShapeId, toRichText, type Editor, type TLShapePartial } from 'tldraw';
+import { useRef, useState } from 'react';
+import { Tldraw, createShapeId, renderPlaintextFromRichText, toRichText, type Editor, type TLShapePartial, type TLShapeId } from 'tldraw';
 import 'tldraw/tldraw.css';
-import type { NotesDiagramState } from '../../core/projects/notes-diagram';
+import type { DiagramAnnotation, NotesDiagramState } from '../../core/projects/notes-diagram';
 
 interface TldrawDiagramCanvasProps {
   diagram: NotesDiagramState;
+  onAnnotationsChange?: (annotations: DiagramAnnotation[]) => void;
 }
 
 function createShapes(diagram: NotesDiagramState): TLShapePartial[] {
@@ -14,6 +16,7 @@ function createShapes(diagram: NotesDiagramState): TLShapePartial[] {
       type: 'geo' as const,
       x: position.x,
       y: position.y,
+      isLocked: true,
       props: {
         geo: 'rectangle' as const,
         w: 220,
@@ -34,6 +37,7 @@ function createShapes(diagram: NotesDiagramState): TLShapePartial[] {
       type: 'arrow' as const,
       x: from.x + 110,
       y: from.y + 48,
+      isLocked: true,
       props: {
         start: { x: 0, y: 0 },
         end: { x: to.x - from.x, y: to.y - from.y },
@@ -43,33 +47,76 @@ function createShapes(diagram: NotesDiagramState): TLShapePartial[] {
       },
     }];
   });
-  return [...edgeShapes, ...nodeShapes];
+  const annotationShapes = (diagram.annotations ?? []).filter((annotation) => annotation.text.trim()).map((annotation) => ({
+    id: annotation.id as TLShapeId,
+    type: 'note' as const,
+    x: annotation.x,
+    y: annotation.y,
+    props: { richText: toRichText(annotation.text) },
+  }));
+  return [...edgeShapes, ...nodeShapes, ...annotationShapes];
 }
 
-function mountDiagram(editor: Editor, diagram: NotesDiagramState): void {
+function readAnnotations(editor: Editor): DiagramAnnotation[] {
+  return editor.getCurrentPageShapes().filter((shape) => shape.type === 'note').map((shape) => ({
+    id: String(shape.id),
+    text: renderPlaintextFromRichText(editor, shape.props.richText).trim(),
+    x: shape.x,
+    y: shape.y,
+  })).filter((annotation) => annotation.text);
+}
+
+function mountDiagram(editor: Editor, diagram: NotesDiagramState, onAnnotationsChange?: (annotations: DiagramAnnotation[]) => void): void {
   editor.selectAll().deleteShapes(editor.getSelectedShapeIds());
   editor.createShapes(createShapes(diagram));
-  editor.updateInstanceState({ isReadonly: true });
   editor.zoomToFit({ immediate: true });
+  if (!onAnnotationsChange) return;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  editor.store.listen(() => {
+    clearTimeout(pending);
+    pending = setTimeout(() => onAnnotationsChange(readAnnotations(editor)), 250);
+  });
 }
 
-export function TldrawDiagramCanvas({ diagram }: TldrawDiagramCanvasProps) {
+export function TldrawDiagramCanvas({ diagram, onAnnotationsChange }: TldrawDiagramCanvasProps) {
   const licenseKey = import.meta.env.VITE_TLDRAW_LICENSE_KEY;
-  if (!licenseKey) {
+  const canUseTldraw = Boolean(licenseKey) || import.meta.env.DEV;
+  const editorRef = useRef<Editor | null>(null);
+  const [noteText, setNoteText] = useState('');
+  if (!canUseTldraw) {
     return (
       <div className="tldraw-unavailable" data-testid="tldraw-unavailable" role="status">
         <strong>tldraw necesita una licencia para esta aplicación de escritorio.</strong>
-        <p>La integración ya está preparada como capa visual de solo lectura, pero no se activa sin una licencia `VITE_TLDRAW_LICENSE_KEY`. El modelo semántico de Órbita permanece intacto.</p>
+        <p>La integración está preparada para notas interactivas, pero no se activa sin una licencia `VITE_TLDRAW_LICENSE_KEY`. El modelo semántico de Órbita permanece intacto.</p>
       </div>
     );
   }
+  const addNote = () => {
+    const editor = editorRef.current;
+    const text = noteText.trim();
+    if (!editor || !text) return;
+    const bounds = editor.getCurrentPageBounds();
+    editor.createShape({
+      id: createShapeId(`orbita-note-${Date.now()}`),
+      type: 'note',
+      x: (bounds?.maxX ?? 220) + 32,
+      y: bounds?.minY ?? 80,
+      props: { richText: toRichText(text.slice(0, 1000)) },
+    });
+    setNoteText('');
+  };
   return (
-    <div className="tldraw-diagram" data-testid="tldraw-diagram" aria-label="Canvas tldraw de solo lectura">
+    <div className="tldraw-diagram" data-testid="tldraw-diagram" aria-label="Canvas tldraw interactivo">
+      <div className="tldraw-toolbar">
+        <input aria-label="Texto de nueva nota" value={noteText} maxLength={1000} placeholder="Escribe una nota…" onChange={(event) => setNoteText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') addNote(); }} />
+        <button type="button" onClick={addNote} disabled={!noteText.trim()}>Añadir nota</button>
+        <span>Los nodos semánticos están bloqueados; las notas se guardan aparte.</span>
+      </div>
       <Tldraw
-        key={`${diagram.id}:${diagram.updatedAt ?? ''}:${diagram.nodes.length}:${diagram.relationships.length}`}
-        licenseKey={licenseKey}
+        key={`${diagram.id}:${diagram.nodes.length}:${diagram.relationships.length}`}
+        licenseKey={licenseKey || undefined}
         hideUi
-        onMount={(editor) => mountDiagram(editor, diagram)}
+        onMount={(editor) => { editorRef.current = editor; mountDiagram(editor, diagram, onAnnotationsChange); }}
       />
     </div>
   );

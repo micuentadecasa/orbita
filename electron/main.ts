@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { readNotesProject } from '../core/projects/source';
-import { addQueueBetween, createSessionDiagram, notesDiagram, sameDiagramStructure, type NewDiagramInput, type NotesDiagramState } from '../core/projects/notes-diagram';
+import { addQueueBetween, createSessionDiagram, notesDiagram, sameDiagramStructure, type DiagramAnnotation, type NewDiagramInput, type NotesDiagramState } from '../core/projects/notes-diagram';
 import path from 'node:path';
 import { OmpRpcClient, type RpcFrame } from '../runtime/omp/client';
 import { TextCommands } from '../runtime/omp/commands';
@@ -311,6 +311,55 @@ async function restoreArtifactVersion(type: ArtifactType, id: string, versionId:
   await saveSessionDiagrams();
   publishProjectView(await loadProjectView(), undefined, restored.id);
   return { status: 'completed', message: `Se creó «${restored.title}» como borrador restaurado.` };
+}
+
+async function updateDiagramAnnotations(id: string, annotations: DiagramAnnotation[]): Promise<{ status: 'completed' | 'error'; message: string }> {
+  if (annotations.length > 100) return { status: 'error', message: 'El diagrama admite como máximo 100 notas.' };
+  const clean = annotations.map((annotation) => ({
+    id: annotation.id.trim(),
+    text: annotation.text.trim().slice(0, 1000),
+    x: annotation.x,
+    y: annotation.y,
+  }));
+  if (clean.some((annotation) => !annotation.id || !annotation.text || !Number.isFinite(annotation.x) || !Number.isFinite(annotation.y))) {
+    return { status: 'error', message: 'Una nota del canvas no es válida.' };
+  }
+  const index = diagramCatalog.findIndex((diagram) => diagram.id === id && artifactArea(diagram) === activeProject.areaId);
+  if (index < 0 || id === notesDiagram.id) return { status: 'error', message: 'Diagrama no encontrado o no editable en el área activa.' };
+  const current = diagramCatalog[index];
+  if (JSON.stringify(current.annotations ?? []) === JSON.stringify(clean)) return { status: 'completed', message: 'Notas sin cambios.' };
+  recordArtifactVersion('diagram', current);
+  diagramCatalog[index] = { ...current, annotations: clean, updatedAt: new Date().toISOString() };
+  if (activeDiagram.id === id) activeDiagram = diagramCatalog[index];
+  await saveSessionDiagrams();
+  publishProjectView(await loadProjectView(), undefined, id);
+  return { status: 'completed', message: `Notas del diagrama «${current.title}» guardadas.` };
+}
+
+async function deleteArtifact(type: ArtifactType, id: string): Promise<{ status: 'completed' | 'error'; message: string }> {
+  if (type === 'document') {
+    const index = sessionDocuments.findIndex((document) => document.name === id && artifactArea(document) === activeProject.areaId);
+    if (index < 0) return { status: 'error', message: 'Documento no encontrado en el área activa.' };
+    sessionDocuments.splice(index, 1);
+    projectStore?.deleteArtifactVersions(activeProject.projectId, 'document', id);
+    if (activeDocumentName === id) activeDocumentName = undefined;
+    await saveSessionDocuments();
+    publishProjectView(await loadProjectView(), undefined, activeDiagram.id);
+    return { status: 'completed', message: `Documento «${id}» eliminado.` };
+  }
+  if (id === notesDiagram.id) return { status: 'error', message: 'El diagrama base de Notes no se puede eliminar.' };
+  const index = diagramCatalog.findIndex((diagram) => diagram.id === id && artifactArea(diagram) === activeProject.areaId);
+  if (index < 0) return { status: 'error', message: 'Diagrama no encontrado en el área activa.' };
+  const wasActive = activeDiagram.id === id;
+  diagramCatalog.splice(index, 1);
+  projectStore?.deleteArtifactVersions(activeProject.projectId, 'diagram', id);
+  if (wasActive) {
+    activeDiagram = diagramCatalog.find((diagram) => artifactArea(diagram) === activeProject.areaId) ?? projectOverviewDiagram(activeProject);
+    if (diagramCatalog.every((diagram) => diagram.id !== activeDiagram.id)) diagramCatalog.push(activeDiagram);
+  }
+  await saveSessionDiagrams();
+  publishProjectView(await loadProjectView(), undefined, activeDiagram.id);
+  return { status: 'completed', message: `Diagrama «${id}» eliminado.` };
 }
 
 async function listProjects(): Promise<ProjectSummary[]> {
@@ -806,7 +855,7 @@ async function disconnectCodex(): Promise<void> {
   if (client) await client.close();
 }
 
-function createWindow(): BrowserWindow {
+async function createWindow(): Promise<BrowserWindow> {
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -822,7 +871,9 @@ function createWindow(): BrowserWindow {
     },
   });
 
-  window.loadFile(path.join(__dirname, '../../dist-ui/index.html'));
+  const uiUrl = process.env.ORBITA_UI_URL;
+  if (uiUrl) await window.loadURL(uiUrl);
+  else await window.loadFile(path.join(__dirname, '../../dist-ui/index.html'));
   window.once('ready-to-show', () => window.show());
 
   if (isAutotest) {
@@ -880,6 +931,18 @@ app.whenReady().then(() => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     if (!owner || event.senderFrame !== owner.webContents.mainFrame || (type !== 'document' && type !== 'diagram') || typeof id !== 'string' || typeof versionId !== 'string') throw new Error('Restauración no autorizada.');
     return restoreArtifactVersion(type, id, versionId);
+  });
+  ipcMain.handle('orbita:update-diagram-annotations', async (event, id: unknown, annotations: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || event.senderFrame !== owner.webContents.mainFrame || typeof id !== 'string' || !Array.isArray(annotations) || annotations.some((annotation) => typeof annotation !== 'object' || annotation === null)) throw new Error('Notas no autorizadas.');
+    const input = annotations as Array<{ id?: unknown; text?: unknown; x?: unknown; y?: unknown }>;
+    if (input.some((annotation) => typeof annotation.id !== 'string' || typeof annotation.text !== 'string' || typeof annotation.x !== 'number' || typeof annotation.y !== 'number')) throw new Error('Notas no válidas.');
+    return updateDiagramAnnotations(id, input as DiagramAnnotation[]);
+  });
+  ipcMain.handle('orbita:delete-artifact', async (event, type: unknown, id: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || event.senderFrame !== owner.webContents.mainFrame || (type !== 'document' && type !== 'diagram') || typeof id !== 'string') throw new Error('Borrado no autorizado.');
+    return deleteArtifact(type, id);
   });
   ipcMain.handle('orbita:add-project', async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);

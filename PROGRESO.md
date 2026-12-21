@@ -144,3 +144,11 @@ T01 continúa pendiente de cierre: verificar expiración, falta de cuota y cierr
 - Se instaló `tldraw@5.7.0` y se preparó un adaptador de solo lectura que convierte nodos/relaciones semánticos en shapes visuales sin escribir de vuelta al modelo.
 - La prueba en la ventana Electron confirmó que el SDK no renderiza sin `VITE_TLDRAW_LICENSE_KEY` en este entorno; la app muestra una explicación explícita y conserva la vista semántica, sin canvas falso ni cambio de modelo.
 - Próximo paso: conseguir/configurar una licencia de tldraw si se decide adoptarlo; después comparar interacción, accesibilidad y exportación antes de activar la capa.
+- Se activó tldraw como capa visual interactiva en desarrollo local: los nodos y relaciones semánticos quedan bloqueados, y las notas se pueden crear, mover y editar en el canvas.
+- Las notas se guardan como anotaciones separadas en SQLite por proyecto y área, sin modificar el modelo semántico; se rehidratan al reiniciar la app.
+- En uso personal local no hace falta `VITE_TLDRAW_LICENSE_KEY` porque Vite corre en localhost; el fallback de la compilación empaquetada sigue explicando que una distribución necesita licencia.
+- Se añadió modo Presentación sobre la misma tarjeta, ocultando lateral, diagnóstico y barra de órdenes.
+- Se añadieron botones pequeños `×` para eliminar documentos y diagramas de sesión desde el lateral y desde la tarjeta/presentación, con confirmación y borrado de versiones asociadas; el diagrama base de Notes no se puede borrar.
+- Verificación real: el canvas tldraw mostró la nota `Validar cola de importación`; tras reiniciar Electron la nota siguió visible. Presentación ocultó lateral/barra y conservó el botón de borrado en la tarjeta.
+- Build/typecheck y 29 pruebas unitarias/integración pasan. La E2E aislada no completó la salida `E2E_PASS` y quedó esperando el flujo OMP del entorno; no se marca como aprobada.
+- Próximo paso: repetir E2E con una sesión OMP aislada que no abra login y validar el borrado efectivo de un artefacto temporal de prueba.

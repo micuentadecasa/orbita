@@ -1,4 +1,5 @@
 import type { ArtifactType, ArtifactVersion, ProjectSummary, ProjectView } from './projects/types';
+import type { DiagramAnnotation } from './projects/notes-diagram';
 
 export interface ConnectionResult {
   state: 'ready';
@@ -31,6 +32,8 @@ export interface OrbitaBridge {
   updateArtifactMetadata(type: ArtifactType, id: string, metadata: { description: string; tags: string[]; artifactClass: 'canonical' | 'temporary' }): Promise<{ status: 'completed' | 'error'; message: string }>;
   getArtifactVersions(type: ArtifactType, id: string): Promise<ArtifactVersion[]>;
   restoreArtifactVersion(type: ArtifactType, id: string, versionId: string): Promise<{ status: 'completed' | 'error'; message: string }>;
+  updateDiagramAnnotations(id: string, annotations: DiagramAnnotation[]): Promise<{ status: 'completed' | 'error'; message: string }>;
+  deleteArtifact(type: ArtifactType, id: string): Promise<{ status: 'completed' | 'error'; message: string }>;
   getProjects(): Promise<ProjectSummary[]>;
   selectProject(id: string): Promise<{ status: 'completed' | 'error'; message: string }>;
   addProject(): Promise<{ status: 'completed' | 'cancelled' | 'error'; message: string; project?: ProjectSummary }>;

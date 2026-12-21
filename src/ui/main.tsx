@@ -22,6 +22,7 @@ function App() {
   const [projectError, setProjectError] = useState('');
   const [activeView, setActiveView] = useState('diagram');
   const [canvasMode, setCanvasMode] = useState<'semantic' | 'tldraw'>('semantic');
+  const [presentationMode, setPresentationMode] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'canonical' | 'temporary'>('all');
   const [metadataDescription, setMetadataDescription] = useState('');
@@ -196,6 +197,11 @@ function App() {
   };
   const toggleFavorite = async (type: 'document' | 'diagram', id: string, favorite: boolean) => {
     const result = await window.orbita.toggleArtifactFavorite(type, id, favorite);
+    setReply(result.message);
+  };
+  const deleteArtifact = async (type: ArtifactType, id: string, title: string) => {
+    if (!window.confirm(`¿Eliminar «${title}»? Esta acción no se puede deshacer.`)) return;
+    const result = await window.orbita.deleteArtifact(type, id);
     setReply(result.message);
   };
   const saveMetadata = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -402,12 +408,12 @@ function App() {
   const visibleTemporaryDocuments = temporaryDocuments.filter((document) => matchesLibrary(document.name, document.description, document.tags, 'temporary'));
 
   return (
-    <main className="app-shell" data-testid="app-shell" data-ready={Boolean(project)}>
+    <main className={`app-shell${presentationMode ? ' presentation-mode' : ''}`} data-testid="app-shell" data-ready={Boolean(project)} data-presentation={presentationMode}>
       <header className="topbar">
         <div>
           <span className="eyebrow">ÓRBITA · {project?.name ?? 'PROYECTO'} · {project?.areaId ?? 'ARQUITECTURA'}</span>
           <h1>Órbita Studio</h1>
-          <div className="project-switcher">
+          {!presentationMode && <div className="project-switcher">
             <label htmlFor="project-select">Proyecto</label>
             <select id="project-select" aria-label="Proyecto" value={project?.projectId ?? ''} onChange={(event) => void selectProject(event.target.value)} disabled={connectionState === 'connecting'}>
               {projects.map((candidate) => <option key={candidate.projectId} value={candidate.projectId}>{candidate.name} · {candidate.alias}</option>)}
@@ -417,20 +423,21 @@ function App() {
             <select id="area-select" aria-label="Área" value={project?.areaId ?? ''} onChange={(event) => void selectArea(event.target.value)} disabled={connectionState === 'connecting'}>
               {(project?.areas ?? []).map((area) => <option key={area.areaId} value={area.areaId}>{area.title}</option>)}
             </select>
-          </div>
+          </div>}
         </div>
         <div className="topbar-actions">
-          {connectionState === 'ready' ? (
+          {!presentationMode && (connectionState === 'ready' ? (
             <p className="header-response" role="status" aria-live="polite">{reply}</p>
           ) : (
             <div className="connection-state" aria-label="Estado de OMP">
               <span className={`status-dot ${connectionState}`} />
               {connectionMessage}
             </div>
-          )}
+          ))}
           {connectionState === 'connecting' && <button type="button" className="secondary-button" onClick={() => void cancel()}>Cancelar</button>}
-          {connectionState === 'ready' && project?.diagram?.status === 'session-draft' && <button type="button" className="secondary-button" onClick={() => void undoDiagram()}>Deshacer</button>}
-          {connectionState === 'ready' && <button type="button" className="settings-button" aria-label="Abrir opciones" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)}>&#9881;</button>}
+          {connectionState === 'ready' && <button type="button" className="secondary-button" onClick={() => { setSettingsOpen(false); setPresentationMode((open) => !open); }}>{presentationMode ? 'Salir presentación' : 'Presentar'}</button>}
+          {connectionState === 'ready' && project?.diagram?.status === 'session-draft' && !presentationMode && <button type="button" className="secondary-button" onClick={() => void undoDiagram()}>Deshacer</button>}
+          {!presentationMode && connectionState === 'ready' && <button type="button" className="settings-button" aria-label="Abrir opciones" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)}>&#9881;</button>}
           {connectionState !== 'connecting' && connectionState !== 'ready' && <button type="button" className="primary-button" onClick={() => void connect()}>Conectar Codex</button>}
           {settingsOpen && connectionState === 'ready' && (
             <aside className="settings-panel" role="dialog" aria-label="Opciones de Órbita">
@@ -468,6 +475,7 @@ function App() {
               <div className="library-item" key={diagram.id}>
                 <button type="button" className="nav-item" aria-pressed={activeView === 'diagram' && project?.diagram?.id === diagram.id} onClick={() => void openDiagram(diagram.id)}>{diagram.title}</button>
                 <button type="button" className="favorite-button" aria-label={`${diagram.favorite ? 'Quitar' : 'Añadir'} ${diagram.title} ${diagram.favorite ? 'de' : 'a'} favoritos`} aria-pressed={Boolean(diagram.favorite)} disabled={diagram.id === 'notes-components-preview'} onClick={() => void toggleFavorite('diagram', diagram.id, !diagram.favorite)}>{diagram.favorite ? '★' : '☆'}</button>
+                <button type="button" className="delete-button" aria-label={`Eliminar ${diagram.title}`} disabled={diagram.id === 'notes-components-preview'} onClick={(event) => { event.stopPropagation(); void deleteArtifact('diagram', diagram.id, diagram.title); }}>×</button>
               </div>
             )) : <p className="muted">No hay diagramas canónicos que coincidan.</p>}
             <p className="eyebrow">DIAGRAMAS · TEMPORALES</p>
@@ -475,6 +483,7 @@ function App() {
               <div className="library-item" key={diagram.id}>
                 <button type="button" className="nav-item" aria-pressed={activeView === 'diagram' && project?.diagram?.id === diagram.id} onClick={() => void openDiagram(diagram.id)}>{diagram.title} · borrador</button>
                 <button type="button" className="favorite-button" aria-label={`${diagram.favorite ? 'Quitar' : 'Añadir'} ${diagram.title} ${diagram.favorite ? 'de' : 'a'} favoritos`} aria-pressed={Boolean(diagram.favorite)} onClick={() => void toggleFavorite('diagram', diagram.id, !diagram.favorite)}>{diagram.favorite ? '★' : '☆'}</button>
+                <button type="button" className="delete-button" aria-label={`Eliminar ${diagram.title}`} onClick={(event) => { event.stopPropagation(); void deleteArtifact('diagram', diagram.id, diagram.title); }}>×</button>
               </div>
             )) : <p className="muted">No hay diagramas temporales que coincidan.</p>}
             <div className="sidebar-rule" />
@@ -483,6 +492,7 @@ function App() {
               <div className="library-item" key={document.name}>
                 <button type="button" className="nav-item" aria-pressed={activeView === document.name} onClick={() => void openDocument(document.name)}>{document.name}{document.status === 'stale' ? ' · desactualizado' : ''}</button>
                 <button type="button" className="favorite-button" aria-label={`${document.favorite ? 'Quitar' : 'Añadir'} ${document.name} ${document.favorite ? 'de' : 'a'} favoritos`} aria-pressed={Boolean(document.favorite)} onClick={() => void toggleFavorite('document', document.name, !document.favorite)}>{document.favorite ? '★' : '☆'}</button>
+                <button type="button" className="delete-button" aria-label={`Eliminar ${document.name}`} onClick={(event) => { event.stopPropagation(); void deleteArtifact('document', document.name, document.name); }}>×</button>
               </div>
             )) : <p className="muted">No hay documentos canónicos que coincidan.</p>}
             <p className="eyebrow">DOCUMENTOS · TEMPORALES</p>
@@ -490,6 +500,7 @@ function App() {
               <div className="library-item" key={document.name}>
                 <button type="button" className="nav-item" aria-pressed={activeView === document.name} onClick={() => void openDocument(document.name)}>{document.name}{document.status === 'stale' ? ' · desactualizado' : ''}</button>
                 <button type="button" className="favorite-button" aria-label={`${document.favorite ? 'Quitar' : 'Añadir'} ${document.name} ${document.favorite ? 'de' : 'a'} favoritos`} aria-pressed={Boolean(document.favorite)} onClick={() => void toggleFavorite('document', document.name, !document.favorite)}>{document.favorite ? '★' : '☆'}</button>
+                <button type="button" className="delete-button" aria-label={`Eliminar ${document.name}`} onClick={(event) => { event.stopPropagation(); void deleteArtifact('document', document.name, document.name); }}>×</button>
               </div>
             )) : <p className="muted">No hay documentos temporales que coincidan.</p>}
             <p className="muted">La biblioteca pertenece al área activa y no mezcla artefactos de Arquitectura, Estrategia o Presentaciones.</p>
@@ -503,6 +514,9 @@ function App() {
             {project?.areaId === 'architecture' && <div className="export-actions" aria-label="Exportar">
               <button type="button" onClick={() => void exportCurrent('png')}>Guardar PNG</button>
               <button type="button" onClick={() => void exportCurrent('html')}>Guardar HTML</button>
+              {activeView === 'diagram' && project.diagram && project.diagram.id !== 'notes-components-preview' && <button type="button" className="delete-button" aria-label={`Eliminar ${project.diagram.title}`} onClick={() => void deleteArtifact('diagram', project.diagram!.id, project.diagram!.title)}>×</button>}
+              {activeView !== 'diagram' && activeDocument?.origin === 'session' && <button type="button" className="delete-button" aria-label={`Eliminar ${activeDocument.name}`} onClick={() => void deleteArtifact('document', activeDocument!.name, activeDocument!.name)}>×</button>}
+***:end
             </div>}
           </div>
           {project?.status === 'ready' ? (
@@ -520,8 +534,8 @@ function App() {
                     <button type="button" aria-pressed={canvasMode === 'semantic'} onClick={() => setCanvasMode('semantic')}>Vista semántica</button>
                     <button type="button" aria-pressed={canvasMode === 'tldraw'} onClick={() => setCanvasMode('tldraw')}>Probar tldraw</button>
                   </div>
-                  <p className="muted artifact-meta">{project.diagram.description ?? 'Diagrama del proyecto.'} · {(project.diagram.artifactClass ?? 'temporary') === 'canonical' ? 'canónico' : 'temporal'} · modelo semántico sin cambios</p>
-                  {canvasMode === 'tldraw' ? <TldrawDiagramCanvas diagram={project.diagram} /> : <NotesDiagram diagram={project.diagram} projectName={project.name} />}
+                  <p className="muted artifact-meta">{project.diagram.description ?? 'Diagrama del proyecto.'} · {(project.diagram.artifactClass ?? 'temporary') === 'canonical' ? 'canónico' : 'temporal'} · modelo semántico intacto · notas editables</p>
+                  {canvasMode === 'tldraw' ? <TldrawDiagramCanvas diagram={project.diagram} onAnnotationsChange={(annotations) => { void window.orbita.updateDiagramAnnotations(project.diagram!.id, annotations); }} /> : <NotesDiagram diagram={project.diagram} projectName={project.name} />}
                 </>
               )}
               {project.areaId === 'architecture' && activeView !== 'diagram' && activeDocument && (
@@ -539,7 +553,7 @@ function App() {
                   )}
                 </>
               )}
-              {canEditMetadata && activeArtifactType && activeArtifactId && (
+              {!presentationMode && canEditMetadata && activeArtifactType && activeArtifactId && (
                 <details className="artifact-editor">
                   <summary>Editar ficha y versiones</summary>
                   <form onSubmit={(event) => void saveMetadata(event)}>

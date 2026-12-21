@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('orbita', {
   updateArtifactMetadata: (type: 'document' | 'diagram', id: string, metadata: { description: string; tags: string[]; artifactClass: 'canonical' | 'temporary' }) => ipcRenderer.invoke('orbita:update-artifact-metadata', type, id, metadata),
   getArtifactVersions: (type: 'document' | 'diagram', id: string) => ipcRenderer.invoke('orbita:get-artifact-versions', type, id),
   restoreArtifactVersion: (type: 'document' | 'diagram', id: string, versionId: string) => ipcRenderer.invoke('orbita:restore-artifact-version', type, id, versionId),
+  updateDiagramAnnotations: (id: string, annotations: Array<{ id: string; text: string; x: number; y: number }>) => ipcRenderer.invoke('orbita:update-diagram-annotations', id, annotations),
+  deleteArtifact: (type: 'document' | 'diagram', id: string) => ipcRenderer.invoke('orbita:delete-artifact', type, id),
   getProjects: () => ipcRenderer.invoke('orbita:get-projects'),
   selectProject: (id: string) => ipcRenderer.invoke('orbita:select-project', id),
   addProject: () => ipcRenderer.invoke('orbita:add-project'),

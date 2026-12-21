@@ -6,6 +6,14 @@ export interface DiagramNode {
   external: boolean;
 }
 
+export interface DiagramAnnotation {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+}
+
+
 export interface DiagramRelationship {
   id: string;
   from: string;
@@ -42,6 +50,7 @@ export interface NotesDiagramState {
     nodes: Record<string, DiagramPosition>;
     relationships: Record<string, DiagramEdgeLayout>;
   };
+  annotations?: DiagramAnnotation[];
 }
 
 const initialNodes: DiagramNode[] = [
