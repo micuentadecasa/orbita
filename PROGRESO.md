@@ -131,4 +131,6 @@ T01 continúa pendiente de cierre: verificar expiración, falta de cuota y cierr
 - El commit `f8d50466a5` se publicó en `git@github.com:micuentadecasa/orbita.git` en `main` mediante `--force-with-lease`, sustituyendo el commit inicial remoto porque el usuario lo autorizó.
 - Se corrigió la vista del HTML: los artefactos `.html` ya no muestran código fuente; se renderizan en un `iframe sandbox` sin scripts ni acceso IPC. El HTML generado añade CSP estricta y conserva los SVG inline.
 - Verificación real: `Flux · arquitectura y operación.html` mostró su título, contenido y 2 SVG dentro del iframe; `sandbox` no tiene permisos adicionales. Build/typecheck, 29 pruebas y E2E pasan.
-- Próximo paso: seguir con la revisión de la vista HTML y su exportación a una ruta elegida por el usuario.
+- Se aclararon los controles a `Guardar PNG` y `Guardar HTML`; el HTML activo conserva su contenido y sus SVG al pasar por el diálogo de guardado nativo.
+- Verificación real: el artefacto `Flux · arquitectura y operación.html` muestra dos SVG y el texto de propósito dentro del iframe aislado; los controles de guardado son visibles.
+- Próximo paso: continuar con la biblioteca editable y evaluar la migración del canvas a tldraw sin sustituir el modelo semántico.

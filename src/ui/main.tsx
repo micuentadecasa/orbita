@@ -422,8 +422,8 @@ function App() {
           <div className="card-heading">
             <h2 id="project-title">{project?.areaId !== 'architecture' ? project?.areas?.find((area) => area.areaId === project?.areaId)?.title ?? project?.areaId : activeView === 'diagram' ? project?.diagram?.title ?? 'Diagrama' : activeDocument?.name ?? activeView}</h2>
             {project?.areaId === 'architecture' && <div className="export-actions" aria-label="Exportar">
-              <button type="button" onClick={() => void exportCurrent('png')}>PNG</button>
-              <button type="button" onClick={() => void exportCurrent('html')}>HTML</button>
+              <button type="button" onClick={() => void exportCurrent('png')}>Guardar PNG</button>
+              <button type="button" onClick={() => void exportCurrent('html')}>Guardar HTML</button>
             </div>}
           </div>
           {project?.status === 'ready' ? (
