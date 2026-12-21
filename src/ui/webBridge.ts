@@ -52,6 +52,63 @@ export function createWebBridge(): OrbitaBridge {
       publish();
       return { status: 'completed', message: 'Notas guardadas en esta sesión web.' };
     },
+    createBlankDiagram: async (title: string) => {
+      const cleanTitle = title.trim().slice(0, 120);
+      if (!cleanTitle) return { status: 'error', message: 'El diagrama necesita un título.' };
+      diagram = {
+        id: `web-${Date.now()}`,
+        title: cleanTitle,
+        status: 'session-draft',
+        artifactClass: 'temporary',
+        description: `Diagrama creado desde el canvas: ${cleanTitle}.`,
+        tags: ['canvas'],
+        areaId: 'architecture',
+        sources: [],
+        nodes: [],
+        relationships: [],
+        layout: { nodes: {}, relationships: {} },
+        annotations: [],
+        steps: [],
+      };
+      areaId = 'architecture';
+      publish();
+      return { status: 'completed', message: `Diagrama «${cleanTitle}» creado desde cero.` };
+    },
+    addDiagramNode: async (id: string, input) => {
+      if (id !== diagram.id || !input.name.trim()) return { status: 'error', message: 'La caja necesita un nombre.' };
+      const base = input.name.toLocaleLowerCase('es').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'node';
+      let nodeId = base;
+      let suffix = 2;
+      while (diagram.nodes.some((node) => node.id === nodeId)) nodeId = `${base}-${suffix++}`;
+      const positions = Object.values(diagram.layout.nodes);
+      const x = positions.length ? Math.max(...positions.map((position) => position.x)) + 280 : 80;
+      const y = positions[diagram.nodes.length % Math.max(positions.length, 1)]?.y ?? 80;
+      diagram = {
+        ...diagram,
+        nodes: [...diagram.nodes, { id: nodeId, name: input.name.trim(), technology: input.technology, responsibility: input.responsibility, external: input.external }],
+        layout: { ...diagram.layout, nodes: { ...diagram.layout.nodes, [nodeId]: { x, y } } },
+        updatedAt: new Date().toISOString(),
+      };
+      publish();
+      return { status: 'completed', message: `Caja «${input.name.trim()}» añadida al diagrama.` };
+    },
+    createDiagramSteps: async (id: string) => {
+      if (id !== diagram.id) return { status: 'error', message: 'Diagrama no encontrado.' };
+      const steps = diagram.nodes.map((node, position) => {
+        const nodeIds = diagram.nodes.slice(0, position + 1).map((candidate) => candidate.id);
+        const visible = new Set(nodeIds);
+        return {
+          id: `${diagram.id}-step-${position + 1}`,
+          title: `Paso ${position + 1}: ${node.name}`,
+          description: `Incorpora ${node.name} al recorrido.`,
+          nodeIds,
+          relationshipIds: diagram.relationships.filter((relationship) => visible.has(relationship.from) && visible.has(relationship.to)).map((relationship) => relationship.id),
+        };
+      });
+      diagram = { ...diagram, steps, updatedAt: new Date().toISOString() };
+      publish();
+      return { status: 'completed', message: `Mini demo creada con ${steps.length} pasos.`, steps };
+    },
     deleteArtifact: async () => ({ status: 'error', message: 'El borrado requiere la app Electron.' }),
     getProjects: async () => [summary],
     selectProject: async () => ({ status: 'completed', message: 'Proyecto Notes abierto en modo web.' }),

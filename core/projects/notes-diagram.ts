@@ -21,6 +21,14 @@ export interface DiagramRelationship {
   purpose: string;
 }
 
+export interface DiagramStep {
+  id: string;
+  title: string;
+  description?: string;
+  nodeIds: string[];
+  relationshipIds: string[];
+}
+
 export interface DiagramPosition {
   x: number;
   y: number;
@@ -51,6 +59,7 @@ export interface NotesDiagramState {
     relationships: Record<string, DiagramEdgeLayout>;
   };
   annotations?: DiagramAnnotation[];
+  steps?: DiagramStep[];
 }
 
 const initialNodes: DiagramNode[] = [

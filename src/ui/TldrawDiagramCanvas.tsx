@@ -1,15 +1,21 @@
 import { useRef, useState } from 'react';
 import { Tldraw, createShapeId, renderPlaintextFromRichText, toRichText, type Editor, type TLShapePartial, type TLShapeId } from 'tldraw';
 import 'tldraw/tldraw.css';
-import type { DiagramAnnotation, NotesDiagramState } from '../../core/projects/notes-diagram';
+import type { DiagramAnnotation, DiagramStep, NotesDiagramState } from '../../core/projects/notes-diagram';
 
 interface TldrawDiagramCanvasProps {
   diagram: NotesDiagramState;
   onAnnotationsChange?: (annotations: DiagramAnnotation[]) => void;
+  onAddNode?: (name: string) => void;
+  onCreateDiagram?: (title: string) => void;
+  onCreateSteps?: () => void;
+  step?: DiagramStep;
 }
 
-function createShapes(diagram: NotesDiagramState): TLShapePartial[] {
-  const nodeShapes = diagram.nodes.map((node) => {
+function createShapes(diagram: NotesDiagramState, step?: DiagramStep): TLShapePartial[] {
+  const visibleNodes = step ? new Set(step.nodeIds) : undefined;
+  const visibleRelationships = step ? new Set(step.relationshipIds) : undefined;
+  const nodeShapes = diagram.nodes.filter((node) => !visibleNodes || visibleNodes.has(node.id)).map((node) => {
     const position = diagram.layout.nodes[node.id] ?? { x: 0, y: 0 };
     return {
       id: createShapeId(`orbita-node-${node.id}`),
@@ -28,7 +34,7 @@ function createShapes(diagram: NotesDiagramState): TLShapePartial[] {
       },
     };
   });
-  const edgeShapes = diagram.relationships.flatMap((edge) => {
+  const edgeShapes = diagram.relationships.filter((edge) => !visibleRelationships || visibleRelationships.has(edge.id)).flatMap((edge) => {
     const from = diagram.layout.nodes[edge.from];
     const to = diagram.layout.nodes[edge.to];
     if (!from || !to) return [];
@@ -66,9 +72,9 @@ function readAnnotations(editor: Editor): DiagramAnnotation[] {
   })).filter((annotation) => annotation.text);
 }
 
-function mountDiagram(editor: Editor, diagram: NotesDiagramState, onAnnotationsChange?: (annotations: DiagramAnnotation[]) => void): void {
+function mountDiagram(editor: Editor, diagram: NotesDiagramState, step: DiagramStep | undefined, onAnnotationsChange?: (annotations: DiagramAnnotation[]) => void): void {
   editor.selectAll().deleteShapes(editor.getSelectedShapeIds());
-  editor.createShapes(createShapes(diagram));
+  editor.createShapes(createShapes(diagram, step));
   editor.zoomToFit({ immediate: true });
   if (!onAnnotationsChange) return;
   let pending: ReturnType<typeof setTimeout> | undefined;
@@ -78,11 +84,13 @@ function mountDiagram(editor: Editor, diagram: NotesDiagramState, onAnnotationsC
   });
 }
 
-export function TldrawDiagramCanvas({ diagram, onAnnotationsChange }: TldrawDiagramCanvasProps) {
+export function TldrawDiagramCanvas({ diagram, onAnnotationsChange, onAddNode, onCreateDiagram, onCreateSteps, step }: TldrawDiagramCanvasProps) {
   const licenseKey = import.meta.env.VITE_TLDRAW_LICENSE_KEY;
   const canUseTldraw = Boolean(licenseKey) || import.meta.env.DEV;
   const editorRef = useRef<Editor | null>(null);
   const [noteText, setNoteText] = useState('');
+  const [boxName, setBoxName] = useState('');
+  const [diagramTitle, setDiagramTitle] = useState('');
   if (!canUseTldraw) {
     return (
       <div className="tldraw-unavailable" data-testid="tldraw-unavailable" role="status">
@@ -105,18 +113,35 @@ export function TldrawDiagramCanvas({ diagram, onAnnotationsChange }: TldrawDiag
     });
     setNoteText('');
   };
+  const addBox = () => {
+    const name = boxName.trim();
+    if (!name || !onAddNode) return;
+    onAddNode(name.slice(0, 120));
+    setBoxName('');
+  };
+  const createDiagram = () => {
+    const title = diagramTitle.trim();
+    if (!title || !onCreateDiagram) return;
+    onCreateDiagram(title.slice(0, 120));
+    setDiagramTitle('');
+  };
   return (
     <div className="tldraw-diagram" data-testid="tldraw-diagram" aria-label="Canvas tldraw interactivo">
       <div className="tldraw-toolbar">
+        <input aria-label="Título del nuevo diagrama" value={diagramTitle} maxLength={120} placeholder="Nuevo diagrama…" onChange={(event) => setDiagramTitle(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') createDiagram(); }} />
+        <button type="button" onClick={createDiagram} disabled={!diagramTitle.trim() || !onCreateDiagram}>Crear diagrama</button>
+        <input aria-label="Nombre de nueva caja" value={boxName} maxLength={120} placeholder="Nueva caja…" onChange={(event) => setBoxName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') addBox(); }} />
+        <button type="button" onClick={addBox} disabled={!boxName.trim() || !onAddNode}>Añadir caja</button>
         <input aria-label="Texto de nueva nota" value={noteText} maxLength={1000} placeholder="Escribe una nota…" onChange={(event) => setNoteText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') addNote(); }} />
         <button type="button" onClick={addNote} disabled={!noteText.trim()}>Añadir nota</button>
-        <span>Los nodos semánticos están bloqueados; las notas se guardan aparte.</span>
+        {onCreateSteps && <button type="button" onClick={onCreateSteps}>Crear mini demo</button>}
+        <span>{step ? `${step.title} · ` : ''}Nodos semánticos bloqueados; cajas y notas se guardan en el modelo.</span>
       </div>
       <Tldraw
-        key={`${diagram.id}:${diagram.nodes.length}:${diagram.relationships.length}`}
+        key={`${diagram.id}:${diagram.nodes.length}:${diagram.relationships.length}:${step?.id ?? 'all'}`}
         licenseKey={licenseKey || undefined}
         hideUi
-        onMount={(editor) => { editorRef.current = editor; mountDiagram(editor, diagram, onAnnotationsChange); }}
+        onMount={(editor) => { editorRef.current = editor; mountDiagram(editor, diagram, step, onAnnotationsChange); }}
       />
     </div>
   );

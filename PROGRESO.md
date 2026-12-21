@@ -155,3 +155,7 @@ T01 continúa pendiente de cierre: verificar expiración, falta de cuota y cierr
 - Se añadió un puente web local para que `http://127.0.0.1:5174/` no quede en blanco fuera de Electron: muestra Notes, áreas y el canvas tldraw en modo navegador.
 - El modo web local conserva las notas en memoria durante la sesión; órdenes del agente, SQLite, dictado, exportación y borrado siguen requiriendo la app Electron.
 - Verificación real: la página web cargó `data-ready=true` y mostró un canvas tldraw con su campo de notas.
+- El canvas permite crear un diagrama temporal desde cero y añadir cajas semánticas; una caja creada aparece en el modelo, no como shape huérfano.
+- Se añadió `DiagramStep` y el botón `Crear mini demo`: genera pasos progresivos por nodos y permite reproducir `Anterior`, `Siguiente` o `Completo` en la misma tarjeta/presentación.
+- Los pasos filtran nodos y relaciones en tldraw; la fuente de verdad sigue siendo el diagrama semántico y las anotaciones permanecen separadas.
+- Verificación real en navegador: `Demo desde cero` se creó con `Inicio` y `Proceso`, generó `1/2 · Paso 1: Inicio` y el canvas mostró el primer paso.

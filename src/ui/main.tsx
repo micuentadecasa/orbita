@@ -26,6 +26,7 @@ function App() {
   const [activeView, setActiveView] = useState('diagram');
   const [canvasMode, setCanvasMode] = useState<'semantic' | 'tldraw'>('semantic');
   const [presentationMode, setPresentationMode] = useState(false);
+  const [stepIndex, setStepIndex] = useState(-1);
   const [libraryQuery, setLibraryQuery] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'canonical' | 'temporary'>('all');
   const [metadataDescription, setMetadataDescription] = useState('');
@@ -76,6 +77,10 @@ function App() {
     void window.orbita.getProjects().then(setProjects).catch(() => undefined);
     return () => { disposed = true; unsubscribe(); };
   }, []);
+
+  useEffect(() => {
+    setStepIndex(-1);
+  }, [project?.diagram?.id]);
 
   useEffect(() => {
     let disposed = false;
@@ -201,6 +206,21 @@ function App() {
   const toggleFavorite = async (type: 'document' | 'diagram', id: string, favorite: boolean) => {
     const result = await window.orbita.toggleArtifactFavorite(type, id, favorite);
     setReply(result.message);
+  };
+  const addDiagramNode = async (name: string) => {
+    if (!project?.diagram) return;
+    const result = await window.orbita.addDiagramNode(project.diagram.id, { name, technology: 'Por definir', responsibility: 'Caja creada desde el canvas.', external: false });
+    setReply(result.message);
+  };
+  const createBlankDiagram = async (title: string) => {
+    const result = await window.orbita.createBlankDiagram(title);
+    setReply(result.message);
+  };
+  const createDiagramSteps = async () => {
+    if (!project?.diagram) return;
+    const result = await window.orbita.createDiagramSteps(project.diagram.id);
+    setReply(result.message);
+    if (result.status === 'completed' && result.steps?.length) setStepIndex(0);
   };
   const deleteArtifact = async (type: ArtifactType, id: string, title: string) => {
     if (!window.confirm(`¿Eliminar «${title}»? Esta acción no se puede deshacer.`)) return;
@@ -537,8 +557,16 @@ function App() {
                     <button type="button" aria-pressed={canvasMode === 'semantic'} onClick={() => setCanvasMode('semantic')}>Vista semántica</button>
                     <button type="button" aria-pressed={canvasMode === 'tldraw'} onClick={() => setCanvasMode('tldraw')}>Probar tldraw</button>
                   </div>
+                  {project.diagram.steps && project.diagram.steps.length > 0 && (
+                    <div className="step-controls" aria-label="Pasos de la mini demo">
+                      <button type="button" onClick={() => setStepIndex((current) => Math.max(0, current - 1))} disabled={stepIndex <= 0}>Anterior</button>
+                      <span>{stepIndex < 0 ? 'Vista completa' : `${stepIndex + 1}/${project.diagram.steps.length} · ${project.diagram.steps[stepIndex]?.title}`}</span>
+                      <button type="button" onClick={() => setStepIndex((current) => Math.min(project.diagram!.steps!.length - 1, current + 1))} disabled={stepIndex >= project.diagram.steps.length - 1}>Siguiente</button>
+                      <button type="button" onClick={() => setStepIndex(-1)}>Completo</button>
+                    </div>
+                  )}
                   <p className="muted artifact-meta">{project.diagram.description ?? 'Diagrama del proyecto.'} · {(project.diagram.artifactClass ?? 'temporary') === 'canonical' ? 'canónico' : 'temporal'} · modelo semántico intacto · notas editables</p>
-                  {canvasMode === 'tldraw' ? <TldrawDiagramCanvas diagram={project.diagram} onAnnotationsChange={(annotations) => { void window.orbita.updateDiagramAnnotations(project.diagram!.id, annotations); }} /> : <NotesDiagram diagram={project.diagram} projectName={project.name} />}
+                  {canvasMode === 'tldraw' ? <TldrawDiagramCanvas diagram={project.diagram} step={stepIndex >= 0 ? project.diagram.steps?.[stepIndex] : undefined} onCreateDiagram={(title) => { void createBlankDiagram(title); }} onAddNode={(name) => { void addDiagramNode(name); }} onCreateSteps={() => { void createDiagramSteps(); }} onAnnotationsChange={(annotations) => { void window.orbita.updateDiagramAnnotations(project.diagram!.id, annotations); }} /> : <NotesDiagram diagram={project.diagram} projectName={project.name} />}
                 </>
               )}
               {project.areaId === 'architecture' && activeView !== 'diagram' && activeDocument && (

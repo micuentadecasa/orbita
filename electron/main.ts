@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { readNotesProject } from '../core/projects/source';
-import { addQueueBetween, createSessionDiagram, notesDiagram, sameDiagramStructure, type DiagramAnnotation, type NewDiagramInput, type NotesDiagramState } from '../core/projects/notes-diagram';
+import { addQueueBetween, createSessionDiagram, notesDiagram, sameDiagramStructure, type DiagramAnnotation, type DiagramNode, type NewDiagramInput, type NotesDiagramState } from '../core/projects/notes-diagram';
 import path from 'node:path';
 import { OmpRpcClient, type RpcFrame } from '../runtime/omp/client';
 import { TextCommands } from '../runtime/omp/commands';
@@ -334,6 +334,119 @@ async function updateDiagramAnnotations(id: string, annotations: DiagramAnnotati
   await saveSessionDiagrams();
   publishProjectView(await loadProjectView(), undefined, id);
   return { status: 'completed', message: `Notas del diagrama «${current.title}» guardadas.` };
+}
+
+function nodeIdForName(name: string, existing: NotesDiagramState['nodes']): string {
+  const base = name.toLocaleLowerCase('es').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'node';
+  let candidate = base;
+  let suffix = 2;
+  while (existing.some((node) => node.id === candidate)) candidate = `${base}-${suffix++}`;
+  return candidate;
+}
+
+function draftFromCanonical(diagram: NotesDiagramState): NotesDiagramState {
+  const now = new Date().toISOString();
+  return {
+    ...diagram,
+    id: `${diagram.id}-draft-${Date.now()}`,
+    title: `${diagram.title} · borrador`,
+    status: 'session-draft',
+    artifactClass: 'temporary',
+    createdAt: now,
+    updatedAt: now,
+    nodes: diagram.nodes.map((node) => ({ ...node })),
+    relationships: diagram.relationships.map((relationship) => ({ ...relationship })),
+    layout: {
+      nodes: Object.fromEntries(Object.entries(diagram.layout.nodes).map(([id, position]) => [id, { ...position }])),
+      relationships: Object.fromEntries(Object.entries(diagram.layout.relationships).map(([id, edge]) => [id, { ...edge }])),
+    },
+    annotations: (diagram.annotations ?? []).map((annotation) => ({ ...annotation })),
+    steps: (diagram.steps ?? []).map((step) => ({ ...step, nodeIds: [...step.nodeIds], relationshipIds: [...step.relationshipIds] })),
+  };
+}
+
+async function createBlankDiagram(title: string): Promise<{ status: 'completed' | 'error'; message: string }> {
+  const cleanTitle = title.trim().slice(0, 120);
+  if (!cleanTitle) return { status: 'error', message: 'El diagrama necesita un título.' };
+  const id = `session-${cleanTitle.toLocaleLowerCase('es').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'diagram'}-${Date.now()}`;
+  const now = new Date().toISOString();
+  const created: NotesDiagramState = {
+    id,
+    title: cleanTitle,
+    status: 'session-draft',
+    artifactClass: 'temporary',
+    description: `Diagrama creado desde el canvas: ${cleanTitle}.`,
+    tags: ['canvas'],
+    areaId: activeProject.areaId,
+    createdAt: now,
+    updatedAt: now,
+    sources: [],
+    nodes: [],
+    relationships: [],
+    layout: { nodes: {}, relationships: {} },
+    annotations: [],
+    steps: [],
+  };
+  diagramCatalog.push(created);
+  activeDiagram = created;
+  activeDocumentName = undefined;
+  await saveSessionDiagrams();
+  publishProjectView(await loadProjectView(), undefined, created.id);
+  return { status: 'completed', message: `Diagrama «${cleanTitle}» creado desde cero.` };
+}
+
+async function addDiagramNode(id: string, input: Pick<DiagramNode, 'name' | 'technology' | 'responsibility' | 'external'>): Promise<{ status: 'completed' | 'error'; message: string }> {
+  const index = diagramCatalog.findIndex((diagram) => diagram.id === id && artifactArea(diagram) === activeProject.areaId);
+  if (index < 0) return { status: 'error', message: 'Diagrama no encontrado en el área activa.' };
+  const current = diagramCatalog[index];
+  const target = current.id === notesDiagram.id ? draftFromCanonical(current) : { ...current, nodes: current.nodes.map((node) => ({ ...node })), layout: { ...current.layout, nodes: { ...current.layout.nodes } } };
+  const name = input.name.trim().slice(0, 120);
+  if (!name) return { status: 'error', message: 'La caja necesita un nombre.' };
+  const nodeId = nodeIdForName(name, target.nodes);
+  const node = { id: nodeId, name, technology: input.technology.trim().slice(0, 120), responsibility: input.responsibility.trim().slice(0, 240), external: Boolean(input.external) };
+  const positions = Object.values(target.layout.nodes);
+  const x = positions.length === 0 ? 80 : Math.max(...positions.map((position) => position.x)) + 280;
+  const y = positions.length === 0 ? 80 : positions[(target.nodes.length) % positions.length]?.y ?? 80;
+  const updated: NotesDiagramState = { ...target, nodes: [...target.nodes, node], layout: { ...target.layout, nodes: { ...target.layout.nodes, [nodeId]: { x, y } } }, updatedAt: new Date().toISOString() };
+  if (current.id !== notesDiagram.id) {
+    recordArtifactVersion('diagram', current);
+    diagramCatalog[index] = updated;
+  } else {
+    diagramCatalog.push(updated);
+  }
+  activeDiagram = updated;
+  await saveSessionDiagrams();
+  publishProjectView(await loadProjectView(), undefined, updated.id);
+  return { status: 'completed', message: `Caja «${name}» añadida al diagrama.` };
+}
+
+async function createDiagramSteps(id: string): Promise<{ status: 'completed' | 'error'; message: string; steps?: NotesDiagramState['steps'] }> {
+  const index = diagramCatalog.findIndex((diagram) => diagram.id === id && artifactArea(diagram) === activeProject.areaId);
+  if (index < 0) return { status: 'error', message: 'Diagrama no encontrado en el área activa.' };
+  const current = diagramCatalog[index];
+  const target = current.id === notesDiagram.id ? draftFromCanonical(current) : { ...current, nodes: current.nodes.map((node) => ({ ...node })), relationships: current.relationships.map((relationship) => ({ ...relationship })) };
+  const steps = target.nodes.map((node, position) => {
+    const nodeIds = target.nodes.slice(0, position + 1).map((candidate) => candidate.id);
+    const visible = new Set(nodeIds);
+    return {
+      id: `${target.id}-step-${position + 1}`,
+      title: `Paso ${position + 1}: ${node.name}`,
+      description: `Incorpora ${node.name} al recorrido.`,
+      nodeIds,
+      relationshipIds: target.relationships.filter((relationship) => visible.has(relationship.from) && visible.has(relationship.to)).map((relationship) => relationship.id),
+    };
+  });
+  const updated = { ...target, steps, updatedAt: new Date().toISOString() };
+  if (current.id !== notesDiagram.id) {
+    recordArtifactVersion('diagram', current);
+    diagramCatalog[index] = updated;
+  } else {
+    diagramCatalog.push(updated);
+  }
+  activeDiagram = updated;
+  await saveSessionDiagrams();
+  publishProjectView(await loadProjectView(), undefined, updated.id);
+  return { status: 'completed', message: `Mini demo creada con ${steps.length} pasos.`, steps };
 }
 
 async function deleteArtifact(type: ArtifactType, id: string): Promise<{ status: 'completed' | 'error'; message: string }> {
@@ -938,6 +1051,23 @@ app.whenReady().then(() => {
     const input = annotations as Array<{ id?: unknown; text?: unknown; x?: unknown; y?: unknown }>;
     if (input.some((annotation) => typeof annotation.id !== 'string' || typeof annotation.text !== 'string' || typeof annotation.x !== 'number' || typeof annotation.y !== 'number')) throw new Error('Notas no válidas.');
     return updateDiagramAnnotations(id, input as DiagramAnnotation[]);
+  });
+  ipcMain.handle('orbita:add-diagram-node', async (event, id: unknown, node: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || event.senderFrame !== owner.webContents.mainFrame || typeof id !== 'string' || typeof node !== 'object' || node === null) throw new Error('Caja no autorizada.');
+    const input = node as { name?: unknown; technology?: unknown; responsibility?: unknown; external?: unknown };
+    if (typeof input.name !== 'string' || typeof input.technology !== 'string' || typeof input.responsibility !== 'string' || typeof input.external !== 'boolean') throw new Error('Caja no válida.');
+    return addDiagramNode(id, { name: input.name, technology: input.technology, responsibility: input.responsibility, external: input.external });
+  });
+  ipcMain.handle('orbita:create-blank-diagram', async (event, title: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || event.senderFrame !== owner.webContents.mainFrame || typeof title !== 'string') throw new Error('Diagrama no autorizado.');
+    return createBlankDiagram(title);
+  });
+  ipcMain.handle('orbita:create-diagram-steps', async (event, id: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || event.senderFrame !== owner.webContents.mainFrame || typeof id !== 'string') throw new Error('Pasos no autorizados.');
+    return createDiagramSteps(id);
   });
   ipcMain.handle('orbita:delete-artifact', async (event, type: unknown, id: unknown) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
