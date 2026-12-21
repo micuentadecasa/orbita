@@ -5,6 +5,7 @@ import './styles.css';
 import type { ExportFormat, OrbitaBridge } from '../../core/bridge';
 import type { ArtifactType, ArtifactVersion, ProjectSummary, ProjectView } from '../../core/projects/types';
 import { NotesDiagram } from './NotesDiagram';
+import { TldrawDiagramCanvas } from './TldrawDiagramCanvas';
 import { createLocalVoiceCapture, type LocalVoiceCapture } from './voice';
 
 declare global {
@@ -20,6 +21,7 @@ function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectError, setProjectError] = useState('');
   const [activeView, setActiveView] = useState('diagram');
+  const [canvasMode, setCanvasMode] = useState<'semantic' | 'tldraw'>('semantic');
   const [libraryQuery, setLibraryQuery] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'canonical' | 'temporary'>('all');
   const [metadataDescription, setMetadataDescription] = useState('');
@@ -505,8 +507,40 @@ function App() {
           </div>
           {project?.status === 'ready' ? (
             <>
+              {project.areaId !== 'architecture' && (
+                <div className="area-empty">
+                  <p className="eyebrow">{project.areas?.find((area) => area.areaId === project.areaId)?.title ?? project.areaId}</p>
+                  <h3>Área activa: {project.name}</h3>
+                  <p>El contexto cambió correctamente. Esta área todavía no contiene artefactos propios y no muestra datos de Arquitectura.</p>
+                </div>
+              )}
+              {project.areaId === 'architecture' && activeView === 'diagram' && project.diagram && (
+                <>
+                  <div className="canvas-mode-toggle" role="group" aria-label="Capa visual del diagrama">
+                    <button type="button" aria-pressed={canvasMode === 'semantic'} onClick={() => setCanvasMode('semantic')}>Vista semántica</button>
+                    <button type="button" aria-pressed={canvasMode === 'tldraw'} onClick={() => setCanvasMode('tldraw')}>Probar tldraw</button>
+                  </div>
+                  <p className="muted artifact-meta">{project.diagram.description ?? 'Diagrama del proyecto.'} · {(project.diagram.artifactClass ?? 'temporary') === 'canonical' ? 'canónico' : 'temporal'} · modelo semántico sin cambios</p>
+                  {canvasMode === 'tldraw' ? <TldrawDiagramCanvas diagram={project.diagram} /> : <NotesDiagram diagram={project.diagram} projectName={project.name} />}
+                </>
+              )}
+              {project.areaId === 'architecture' && activeView !== 'diagram' && activeDocument && (
+                <>
+                  <p className="muted">
+                    {activeDocument.origin === 'session' ? `Documento guardado en la sesión · revisión ${activeDocument.revision.slice(0, 12)}${activeDocument.status === 'stale' ? ' · fuentes modificadas; pide actualizarlo' : ''}` : `Revisión consultada: ${activeDocument.revision.slice(0, 12)}`}
+                    {activeDocument.description ? ` · ${activeDocument.description}` : ''}
+                    {activeDocument.artifactClass ? ` · ${activeDocument.artifactClass === 'canonical' ? 'canónico' : 'temporal'}` : ''}
+                  </p>
+                  {activeDocument.format === 'html' && <p className="muted artifact-meta">Vista previa segura: el HTML se renderiza aislado, sin scripts ni acceso a Órbita.</p>}
+                  {activeDocument.format === 'html' ? (
+                    <iframe className="html-preview" title={activeDocument.name} srcDoc={activeDocument.text} sandbox="" />
+                  ) : (
+                    <pre className="project-document">{activeDocument.text}</pre>
+                  )}
+                </>
+              )}
               {canEditMetadata && activeArtifactType && activeArtifactId && (
-                <details className="artifact-editor" open>
+                <details className="artifact-editor">
                   <summary>Editar ficha y versiones</summary>
                   <form onSubmit={(event) => void saveMetadata(event)}>
                     <label>Descripción
@@ -530,34 +564,6 @@ function App() {
                     </div>
                   </form>
                 </details>
-              )}
-              {project.areaId !== 'architecture' && (
-                <div className="area-empty">
-                  <p className="eyebrow">{project.areas?.find((area) => area.areaId === project.areaId)?.title ?? project.areaId}</p>
-                  <h3>Área activa: {project.name}</h3>
-                  <p>El contexto cambió correctamente. Esta área todavía no contiene artefactos propios y no muestra datos de Arquitectura.</p>
-                </div>
-              )}
-              {project.areaId === 'architecture' && activeView === 'diagram' && project.diagram && (
-                <>
-                  <p className="muted artifact-meta">{project.diagram.description ?? 'Diagrama del proyecto.'} · {(project.diagram.artifactClass ?? 'temporary') === 'canonical' ? 'canónico' : 'temporal'}</p>
-                  <NotesDiagram diagram={project.diagram} projectName={project.name} />
-                </>
-              )}
-              {project.areaId === 'architecture' && activeView !== 'diagram' && activeDocument && (
-                <>
-                  <p className="muted">
-                    {activeDocument.origin === 'session' ? `Documento guardado en la sesión · revisión ${activeDocument.revision.slice(0, 12)}${activeDocument.status === 'stale' ? ' · fuentes modificadas; pide actualizarlo' : ''}` : `Revisión consultada: ${activeDocument.revision.slice(0, 12)}`}
-                    {activeDocument.description ? ` · ${activeDocument.description}` : ''}
-                    {activeDocument.artifactClass ? ` · ${activeDocument.artifactClass === 'canonical' ? 'canónico' : 'temporal'}` : ''}
-                  </p>
-                  {activeDocument.format === 'html' && <p className="muted artifact-meta">Vista previa segura: el HTML se renderiza aislado, sin scripts ni acceso a Órbita.</p>}
-                  {activeDocument.format === 'html' ? (
-                    <iframe className="html-preview" title={activeDocument.name} srcDoc={activeDocument.text} sandbox="" />
-                  ) : (
-                    <pre className="project-document">{activeDocument.text}</pre>
-                  )}
-                </>
               )}
             </>
           ) : <p className="lead" role="status">{projectError || project?.message || 'Cargando documentos autorizados…'}</p>}

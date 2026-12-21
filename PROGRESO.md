@@ -140,4 +140,7 @@ T01 continúa pendiente de cierre: verificar expiración, falta de cuota y cierr
 - SQLite guarda hasta 20 versiones anteriores por artefacto con snapshot completo, revisión y fecha; editar o confirmar cambios de diagrama registra la versión previa.
 - La ficha muestra el historial y permite restaurar una versión como nuevo borrador reversible; nunca sobrescribe el artefacto original.
 - Verificación real: se editó la ficha de un C4 temporal, apareció su versión anterior y se restauró como `· restaurado`; la versión queda separada del área activa.
-- Próximo paso: evaluar tldraw únicamente como capa de canvas, sin sustituir el modelo semántico ni las transacciones de edición.
+- Se reordenó la ficha: `Editar ficha y versiones` queda debajo del diagrama o documento; el artefacto sigue siendo el elemento dominante y la ficha queda plegable.
+- Se instaló `tldraw@5.7.0` y se preparó un adaptador de solo lectura que convierte nodos/relaciones semánticos en shapes visuales sin escribir de vuelta al modelo.
+- La prueba en la ventana Electron confirmó que el SDK no renderiza sin `VITE_TLDRAW_LICENSE_KEY` en este entorno; la app muestra una explicación explícita y conserva la vista semántica, sin canvas falso ni cambio de modelo.
+- Próximo paso: conseguir/configurar una licencia de tldraw si se decide adoptarlo; después comparar interacción, accesibilidad y exportación antes de activar la capa.
