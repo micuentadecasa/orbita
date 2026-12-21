@@ -133,4 +133,7 @@ T01 continúa pendiente de cierre: verificar expiración, falta de cuota y cierr
 - Verificación real: `Flux · arquitectura y operación.html` mostró su título, contenido y 2 SVG dentro del iframe; `sandbox` no tiene permisos adicionales. Build/typecheck, 29 pruebas y E2E pasan.
 - Se aclararon los controles a `Guardar PNG` y `Guardar HTML`; el HTML activo conserva su contenido y sus SVG al pasar por el diálogo de guardado nativo.
 - Verificación real: el artefacto `Flux · arquitectura y operación.html` muestra dos SVG y el texto de propósito dentro del iframe aislado; los controles de guardado son visibles.
-- Próximo paso: continuar con la biblioteca editable y evaluar la migración del canvas a tldraw sin sustituir el modelo semántico.
+- Se inició la biblioteca editable por proyecto y área: búsqueda semántica sobre título, descripción y etiquetas; filtro Canónicos/Temporales; favoritos persistidos en SQLite y control de apertura independiente del canvas.
+- La biblioteca se muestra también en Estrategia y Presentaciones, pero solo con artefactos del área activa; al cambiar de proyecto o área no arrastra entradas del contexto anterior.
+- Verificación real: búsqueda de `flujo`, favorito persistido para un diagrama temporal, cambio a `Estrategia` sin artefactos de Arquitectura y cambio a `agents_audit` sin entradas de Notes.
+- Próximo paso: añadir edición controlada de metadatos/versiones en la biblioteca; después evaluar tldraw únicamente como capa de canvas, sin sustituir el modelo semántico.

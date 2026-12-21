@@ -20,6 +20,8 @@ function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectError, setProjectError] = useState('');
   const [activeView, setActiveView] = useState('diagram');
+  const [libraryQuery, setLibraryQuery] = useState('');
+  const [libraryFilter, setLibraryFilter] = useState<'all' | 'canonical' | 'temporary'>('all');
   const [connectionState, setConnectionState] = useState<ConnectionState>('connecting');
   const [connectionMessage, setConnectionMessage] = useState('Recuperando sesión de OMP…');
   const [command, setCommand] = useState('');
@@ -155,6 +157,10 @@ function App() {
     setActiveView(name);
     const result = await window.orbita.selectDocument(name);
     if (result.status === 'error') setReply(result.message);
+  };
+  const toggleFavorite = async (type: 'document' | 'diagram', id: string, favorite: boolean) => {
+    const result = await window.orbita.toggleArtifactFavorite(type, id, favorite);
+    setReply(result.message);
   };
 
   const exportCurrent = async (format: ExportFormat) => {
@@ -333,6 +339,15 @@ function App() {
   const diagrams = project?.diagrams ?? (project?.diagram ? [project.diagram] : []);
   const canonicalDiagrams = diagrams.filter((diagram) => (diagram.artifactClass ?? 'temporary') === 'canonical');
   const temporaryDiagrams = diagrams.filter((diagram) => (diagram.artifactClass ?? 'temporary') === 'temporary');
+  const query = libraryQuery.trim().toLocaleLowerCase('es');
+  const matchesLibrary = (title: string, description = '', tags: string[] = [], artifactClass = 'temporary') => (
+    (libraryFilter === 'all' || libraryFilter === artifactClass)
+    && (!query || `${title} ${description} ${tags.join(' ')}`.toLocaleLowerCase('es').includes(query))
+  );
+  const visibleCanonicalDiagrams = canonicalDiagrams.filter((diagram) => matchesLibrary(diagram.title, diagram.description, diagram.tags, 'canonical'));
+  const visibleTemporaryDiagrams = temporaryDiagrams.filter((diagram) => matchesLibrary(diagram.title, diagram.description, diagram.tags, 'temporary'));
+  const visibleCanonicalDocuments = canonicalDocuments.filter((document) => matchesLibrary(document.name, document.description, document.tags, 'canonical'));
+  const visibleTemporaryDocuments = temporaryDocuments.filter((document) => matchesLibrary(document.name, document.description, document.tags, 'temporary'));
 
   return (
     <main className="app-shell" data-testid="app-shell" data-ready={Boolean(project)}>
@@ -386,35 +401,47 @@ function App() {
           <p className="eyebrow">PROYECTO</p>
           <strong>{project?.name ?? 'Proyecto'}</strong>
           <p className="muted">Proyecto activo · solo lectura. Las fuentes originales permanecen fuera del almacén privado.</p>
-          {project?.areaId === 'architecture' && <>
+          <>
             <div className="sidebar-rule" />
+            <div className="library-toolbar">
+              <input aria-label="Buscar en biblioteca" value={libraryQuery} onChange={(event) => setLibraryQuery(event.target.value)} placeholder="Buscar en biblioteca…" />
+              <select aria-label="Filtrar biblioteca" value={libraryFilter} onChange={(event) => setLibraryFilter(event.target.value as 'all' | 'canonical' | 'temporary')}>
+                <option value="all">Todos</option>
+                <option value="canonical">Canónicos</option>
+                <option value="temporary">Temporales</option>
+              </select>
+            </div>
             <p className="eyebrow">DIAGRAMAS · CANÓNICOS</p>
-            {canonicalDiagrams.length > 0 ? canonicalDiagrams.map((diagram) => (
-              <button type="button" className="nav-item" key={diagram.id} aria-pressed={activeView === 'diagram' && project?.diagram?.id === diagram.id} onClick={() => void openDiagram(diagram.id)}>
-                {diagram.title}
-              </button>
-            )) : <p className="muted">Aún no hay diagramas canónicos.</p>}
+            {visibleCanonicalDiagrams.length > 0 ? visibleCanonicalDiagrams.map((diagram) => (
+              <div className="library-item" key={diagram.id}>
+                <button type="button" className="nav-item" aria-pressed={activeView === 'diagram' && project?.diagram?.id === diagram.id} onClick={() => void openDiagram(diagram.id)}>{diagram.title}</button>
+                <button type="button" className="favorite-button" aria-label={`${diagram.favorite ? 'Quitar' : 'Añadir'} ${diagram.title} ${diagram.favorite ? 'de' : 'a'} favoritos`} aria-pressed={Boolean(diagram.favorite)} disabled={diagram.id === 'notes-components-preview'} onClick={() => void toggleFavorite('diagram', diagram.id, !diagram.favorite)}>{diagram.favorite ? '★' : '☆'}</button>
+              </div>
+            )) : <p className="muted">No hay diagramas canónicos que coincidan.</p>}
             <p className="eyebrow">DIAGRAMAS · TEMPORALES</p>
-            {temporaryDiagrams.length > 0 ? temporaryDiagrams.map((diagram) => (
-              <button type="button" className="nav-item" key={diagram.id} aria-pressed={activeView === 'diagram' && project?.diagram?.id === diagram.id} onClick={() => void openDiagram(diagram.id)}>
-                {diagram.title} · borrador
-              </button>
-            )) : <p className="muted">No hay diagramas temporales.</p>}
+            {visibleTemporaryDiagrams.length > 0 ? visibleTemporaryDiagrams.map((diagram) => (
+              <div className="library-item" key={diagram.id}>
+                <button type="button" className="nav-item" aria-pressed={activeView === 'diagram' && project?.diagram?.id === diagram.id} onClick={() => void openDiagram(diagram.id)}>{diagram.title} · borrador</button>
+                <button type="button" className="favorite-button" aria-label={`${diagram.favorite ? 'Quitar' : 'Añadir'} ${diagram.title} ${diagram.favorite ? 'de' : 'a'} favoritos`} aria-pressed={Boolean(diagram.favorite)} onClick={() => void toggleFavorite('diagram', diagram.id, !diagram.favorite)}>{diagram.favorite ? '★' : '☆'}</button>
+              </div>
+            )) : <p className="muted">No hay diagramas temporales que coincidan.</p>}
             <div className="sidebar-rule" />
             <p className="eyebrow">DOCUMENTOS · CANÓNICOS</p>
-            {canonicalDocuments.length > 0 ? canonicalDocuments.map((document) => (
-              <button type="button" className="nav-item" key={document.name} aria-pressed={activeView === document.name} onClick={() => void openDocument(document.name)}>
-                {document.name}{document.status === 'stale' ? ' · desactualizado' : ''}
-              </button>
-            )) : <p className="muted">Aún no hay documentos canónicos.</p>}
+            {visibleCanonicalDocuments.length > 0 ? visibleCanonicalDocuments.map((document) => (
+              <div className="library-item" key={document.name}>
+                <button type="button" className="nav-item" aria-pressed={activeView === document.name} onClick={() => void openDocument(document.name)}>{document.name}{document.status === 'stale' ? ' · desactualizado' : ''}</button>
+                <button type="button" className="favorite-button" aria-label={`${document.favorite ? 'Quitar' : 'Añadir'} ${document.name} ${document.favorite ? 'de' : 'a'} favoritos`} aria-pressed={Boolean(document.favorite)} onClick={() => void toggleFavorite('document', document.name, !document.favorite)}>{document.favorite ? '★' : '☆'}</button>
+              </div>
+            )) : <p className="muted">No hay documentos canónicos que coincidan.</p>}
             <p className="eyebrow">DOCUMENTOS · TEMPORALES</p>
-            {temporaryDocuments.length > 0 ? temporaryDocuments.map((document) => (
-              <button type="button" className="nav-item" key={document.name} aria-pressed={activeView === document.name} onClick={() => void openDocument(document.name)}>
-                {document.name}{document.status === 'stale' ? ' · desactualizado' : ''}
-              </button>
-            )) : <p className="muted">No hay documentos temporales.</p>}
-            <p className="muted">Las fuentes originales se consultan por el agente y no se mezclan con esta documentación.</p>
-          </>}
+            {visibleTemporaryDocuments.length > 0 ? visibleTemporaryDocuments.map((document) => (
+              <div className="library-item" key={document.name}>
+                <button type="button" className="nav-item" aria-pressed={activeView === document.name} onClick={() => void openDocument(document.name)}>{document.name}{document.status === 'stale' ? ' · desactualizado' : ''}</button>
+                <button type="button" className="favorite-button" aria-label={`${document.favorite ? 'Quitar' : 'Añadir'} ${document.name} ${document.favorite ? 'de' : 'a'} favoritos`} aria-pressed={Boolean(document.favorite)} onClick={() => void toggleFavorite('document', document.name, !document.favorite)}>{document.favorite ? '★' : '☆'}</button>
+              </div>
+            )) : <p className="muted">No hay documentos temporales que coincidan.</p>}
+            <p className="muted">La biblioteca pertenece al área activa y no mezcla artefactos de Arquitectura, Estrategia o Presentaciones.</p>
+          </>
         </aside>
 
         <section className="content-card project-card" aria-labelledby="project-title">

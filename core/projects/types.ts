@@ -23,6 +23,7 @@ export interface ProjectDocument {
   updatedAt?: string;
   format?: ProjectDocumentFormat;
   sourceArtifactName?: string;
+  favorite?: boolean;
 }
 
 export interface ProjectArea {

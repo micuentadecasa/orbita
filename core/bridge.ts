@@ -27,6 +27,7 @@ export type ExportResult =
 export interface OrbitaBridge {
   getProjectView(): Promise<ProjectView>;
   selectArea(areaId: string): Promise<{ status: 'completed' | 'error'; message: string }>;
+  toggleArtifactFavorite(type: 'document' | 'diagram', id: string, favorite: boolean): Promise<{ status: 'completed' | 'error'; message: string }>;
   getProjects(): Promise<ProjectSummary[]>;
   selectProject(id: string): Promise<{ status: 'completed' | 'error'; message: string }>;
   addProject(): Promise<{ status: 'completed' | 'cancelled' | 'error'; message: string; project?: ProjectSummary }>;

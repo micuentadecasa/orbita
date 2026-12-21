@@ -34,6 +34,7 @@ export interface NotesDiagramState {
   areaId?: string;
   createdAt?: string;
   updatedAt?: string;
+  favorite?: boolean;
   sources: string[];
   nodes: DiagramNode[];
   relationships: DiagramRelationship[];
@@ -83,7 +84,7 @@ const initialLayout = {
 export const notesDiagram: NotesDiagramState = {
   id: 'notes-components-preview', title: 'DrumCoach · importación y práctica', status: 'documentary-proposal',
   artifactClass: 'canonical', description: 'Arquitectura de referencia del proyecto Notes y su flujo de importación y práctica.',
-  tags: ['arquitectura', 'c4', 'importación'], areaId: 'architecture',
+  tags: ['arquitectura', 'c4', 'importación'], areaId: 'architecture', favorite: true,
   sources: ['README.md', 'pyproject.toml'], nodes: initialNodes, relationships: initialRelationships, layout: initialLayout,
 };
 

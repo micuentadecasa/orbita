@@ -5,6 +5,7 @@ import type { ConnectionResult, OrbitaBridge } from '../core/bridge';
 contextBridge.exposeInMainWorld('orbita', {
   getProjectView: (): Promise<ProjectView> => ipcRenderer.invoke('orbita:get-project-view'),
   selectArea: (areaId: string) => ipcRenderer.invoke('orbita:select-area', areaId),
+  toggleArtifactFavorite: (type: 'document' | 'diagram', id: string, favorite: boolean) => ipcRenderer.invoke('orbita:toggle-artifact-favorite', type, id, favorite),
   getProjects: () => ipcRenderer.invoke('orbita:get-projects'),
   selectProject: (id: string) => ipcRenderer.invoke('orbita:select-project', id),
   addProject: () => ipcRenderer.invoke('orbita:add-project'),

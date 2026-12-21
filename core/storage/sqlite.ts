@@ -66,12 +66,14 @@ export function openProjectStore(file: string, notesRoot = 'projects/notes'): Pr
   addColumn('session_documents', "updated_at TEXT NOT NULL DEFAULT ''");
   addColumn('session_documents', "format TEXT NOT NULL DEFAULT 'text'");
   addColumn('session_documents', "source_artifact_name TEXT");
+  addColumn('session_documents', "favorite INTEGER NOT NULL DEFAULT 0");
   addColumn('session_diagrams', "artifact_class TEXT NOT NULL DEFAULT 'temporary'");
   addColumn('session_diagrams', "description TEXT NOT NULL DEFAULT ''");
   addColumn('session_diagrams', "tags_json TEXT NOT NULL DEFAULT '[]'");
   addColumn('session_diagrams', "area_id TEXT NOT NULL DEFAULT 'architecture'");
   addColumn('session_diagrams', "created_at TEXT NOT NULL DEFAULT ''");
   addColumn('session_diagrams', "updated_at TEXT NOT NULL DEFAULT ''");
+  addColumn('session_diagrams', "favorite INTEGER NOT NULL DEFAULT 0");
   database.prepare(`INSERT INTO projects (workspace_id, project_id, name, alias, source_root, access)
     VALUES (?, ?, ?, ?, ?, 'read-only') ON CONFLICT (workspace_id, project_id) DO UPDATE SET
     name = excluded.name, alias = excluded.alias, source_root = excluded.source_root`)
@@ -114,7 +116,7 @@ export function openProjectStore(file: string, notesRoot = 'projects/notes'): Pr
     },
     addProject: (project) => ensureProject(project),
     loadDocuments: (projectId) => database.prepare(`SELECT name, revision, text, origin, kind, status, source_revisions_json, related_node_ids_json,
-      artifact_class, description, tags_json, area_id, created_at, updated_at, format, source_artifact_name
+      artifact_class, description, tags_json, area_id, created_at, updated_at, format, source_artifact_name, favorite
       FROM session_documents WHERE workspace_id = ? AND project_id = ? ORDER BY name`).all(workspaceId, projectId).map((row) => ({
       name: String(row.name), revision: String(row.revision), text: String(row.text), origin: 'session' as const,
       ...(typeof row.kind === 'string' ? { kind: row.kind as ProjectDocument['kind'] } : {}),
@@ -128,6 +130,7 @@ export function openProjectStore(file: string, notesRoot = 'projects/notes'): Pr
       createdAt: String(row.created_at ?? ''),
       updatedAt: String(row.updated_at ?? ''),
       format: String(row.format) === 'html' ? 'html' : 'text',
+      favorite: Number(row.favorite) === 1,
       ...(typeof row.source_artifact_name === 'string' && row.source_artifact_name ? { sourceArtifactName: row.source_artifact_name } : {}),
     })),
     replaceDocuments: (projectId, documents) => {
@@ -136,17 +139,17 @@ export function openProjectStore(file: string, notesRoot = 'projects/notes'): Pr
         database.prepare('DELETE FROM session_documents WHERE workspace_id = ? AND project_id = ?').run(workspaceId, projectId);
         const insert = database.prepare(`INSERT INTO session_documents
           (workspace_id, project_id, name, revision, text, origin, kind, status, source_revisions_json, related_node_ids_json,
-           artifact_class, description, tags_json, area_id, created_at, updated_at, format, source_artifact_name)
-          VALUES (?, ?, ?, ?, ?, 'session', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+           artifact_class, description, tags_json, area_id, created_at, updated_at, format, source_artifact_name, favorite)
+          VALUES (?, ?, ?, ?, ?, 'session', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const document of documents) insert.run(workspaceId, projectId, document.name, document.revision, document.text,
           document.kind ?? null, document.status ?? null, JSON.stringify(document.sourceRevisions ?? {}), JSON.stringify(document.relatedNodeIds ?? []),
           document.artifactClass ?? 'temporary', document.description ?? '', JSON.stringify(document.tags ?? []), document.areaId ?? 'architecture',
-          document.createdAt ?? '', document.updatedAt ?? '', document.format ?? 'text', document.sourceArtifactName ?? null);
+          document.createdAt ?? '', document.updatedAt ?? '', document.format ?? 'text', document.sourceArtifactName ?? null, document.favorite ? 1 : 0);
         database.exec('COMMIT');
       } catch (error) { database.exec('ROLLBACK'); throw error; }
     },
     loadDiagrams: (projectId) => database.prepare(`SELECT diagram_id, title, status, sources_json, nodes_json, relationships_json, layout_json,
-      artifact_class, description, tags_json, area_id, created_at, updated_at
+      artifact_class, description, tags_json, area_id, created_at, updated_at, favorite
       FROM session_diagrams WHERE workspace_id = ? AND project_id = ? ORDER BY title`).all(workspaceId, projectId).map((row) => ({
       id: String(row.diagram_id), title: String(row.title), status: String(row.status) as NotesDiagramState['status'],
       sources: parseJson<string[]>(String(row.sources_json), []), nodes: parseJson<NotesDiagramState['nodes']>(String(row.nodes_json), []),
@@ -154,6 +157,7 @@ export function openProjectStore(file: string, notesRoot = 'projects/notes'): Pr
       artifactClass: String(row.artifact_class) === 'canonical' ? 'canonical' : 'temporary',
       description: String(row.description ?? ''), tags: parseJson<string[]>(String(row.tags_json ?? '[]'), []),
       areaId: String(row.area_id ?? 'architecture'), createdAt: String(row.created_at ?? ''), updatedAt: String(row.updated_at ?? ''),
+      favorite: Number(row.favorite) === 1,
     })),
     replaceDiagrams: (projectId, diagrams) => {
       database.exec('BEGIN IMMEDIATE');
@@ -161,12 +165,12 @@ export function openProjectStore(file: string, notesRoot = 'projects/notes'): Pr
         database.prepare('DELETE FROM session_diagrams WHERE workspace_id = ? AND project_id = ?').run(workspaceId, projectId);
         const insert = database.prepare(`INSERT INTO session_diagrams
           (workspace_id, project_id, diagram_id, title, status, sources_json, nodes_json, relationships_json, layout_json,
-           artifact_class, description, tags_json, area_id, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+           artifact_class, description, tags_json, area_id, created_at, updated_at, favorite)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const diagram of diagrams) insert.run(workspaceId, projectId, diagram.id, diagram.title, diagram.status,
           JSON.stringify(diagram.sources), JSON.stringify(diagram.nodes), JSON.stringify(diagram.relationships), JSON.stringify(diagram.layout),
           diagram.artifactClass ?? 'temporary', diagram.description ?? '', JSON.stringify(diagram.tags ?? []), diagram.areaId ?? 'architecture',
-          diagram.createdAt ?? '', diagram.updatedAt ?? '');
+          diagram.createdAt ?? '', diagram.updatedAt ?? '', diagram.favorite ? 1 : 0);
         database.exec('COMMIT');
       } catch (error) { database.exec('ROLLBACK'); throw error; }
     },

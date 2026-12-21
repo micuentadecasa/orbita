@@ -195,6 +195,25 @@ async function selectArea(areaId: string): Promise<{ status: 'completed' | 'erro
   return { status: 'completed', message: `Área «${area.title}» abierta en ${activeProject.name}.` };
 }
 
+async function toggleArtifactFavorite(type: 'document' | 'diagram', id: string, favorite: boolean): Promise<{ status: 'completed' | 'error'; message: string }> {
+  if (type === 'document') {
+    const index = sessionDocuments.findIndex((document) => document.name === id && artifactArea(document) === activeProject.areaId);
+    if (index < 0) return { status: 'error', message: 'Documento no encontrado en el área activa.' };
+    sessionDocuments[index] = { ...sessionDocuments[index], favorite };
+    await saveSessionDocuments();
+    publishProjectView(await loadProjectView(), sessionDocuments[index].name);
+    return { status: 'completed', message: favorite ? `Documento «${id}» añadido a favoritos.` : `Documento «${id}» quitado de favoritos.` };
+  }
+  if (id === notesDiagram.id) return { status: 'error', message: 'El diagrama base de Notes no se puede modificar.' };
+  const index = diagramCatalog.findIndex((diagram) => diagram.id === id && artifactArea(diagram) === activeProject.areaId);
+  if (index < 0) return { status: 'error', message: 'Diagrama no encontrado en el área activa.' };
+  diagramCatalog[index] = { ...diagramCatalog[index], favorite };
+  if (activeDiagram.id === id) activeDiagram = diagramCatalog[index];
+  await saveSessionDiagrams();
+  publishProjectView(await loadProjectView(), undefined, id);
+  return { status: 'completed', message: favorite ? `Diagrama «${diagramCatalog[index].title}» añadido a favoritos.` : `Diagrama «${diagramCatalog[index].title}» quitado de favoritos.` };
+}
+
 async function listProjects(): Promise<ProjectSummary[]> {
   return projectStore?.listProjects() ?? [defaultProject];
 }
@@ -734,6 +753,11 @@ app.whenReady().then(() => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     if (!owner || event.senderFrame !== owner.webContents.mainFrame || typeof areaId !== 'string') throw new Error('Área no autorizada.');
     return selectArea(areaId);
+  });
+  ipcMain.handle('orbita:toggle-artifact-favorite', async (event, type: unknown, id: unknown, favorite: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || event.senderFrame !== owner.webContents.mainFrame || (type !== 'document' && type !== 'diagram') || typeof id !== 'string' || typeof favorite !== 'boolean') throw new Error('Favorito no autorizado.');
+    return toggleArtifactFavorite(type, id, favorite);
   });
   ipcMain.handle('orbita:add-project', async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
