@@ -152,3 +152,6 @@ T01 continúa pendiente de cierre: verificar expiración, falta de cuota y cierr
 - Verificación real: el canvas tldraw mostró la nota `Validar cola de importación`; tras reiniciar Electron la nota siguió visible. Presentación ocultó lateral/barra y conservó el botón de borrado en la tarjeta.
 - Build/typecheck y 29 pruebas unitarias/integración pasan. La E2E aislada no completó la salida `E2E_PASS` y quedó esperando el flujo OMP del entorno; no se marca como aprobada.
 - Próximo paso: repetir E2E con una sesión OMP aislada que no abra login y validar el borrado efectivo de un artefacto temporal de prueba.
+- Se añadió un puente web local para que `http://127.0.0.1:5174/` no quede en blanco fuera de Electron: muestra Notes, áreas y el canvas tldraw en modo navegador.
+- El modo web local conserva las notas en memoria durante la sesión; órdenes del agente, SQLite, dictado, exportación y borrado siguen requiriendo la app Electron.
+- Verificación real: la página web cargó `data-ready=true` y mostró un canvas tldraw con su campo de notas.

@@ -7,6 +7,9 @@ import type { ArtifactType, ArtifactVersion, ProjectSummary, ProjectView } from 
 import { NotesDiagram } from './NotesDiagram';
 import { TldrawDiagramCanvas } from './TldrawDiagramCanvas';
 import { createLocalVoiceCapture, type LocalVoiceCapture } from './voice';
+import { createWebBridge } from './webBridge';
+
+if (!window.orbita) window.orbita = createWebBridge();
 
 declare global {
   interface Window {
