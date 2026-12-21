@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { NotesDiagramState } from '../projects/notes-diagram';
-import type { ProjectArea, ProjectDocument, ProjectSummary } from '../projects/types';
+import type { ArtifactType, ArtifactVersion, ProjectArea, ProjectDocument, ProjectSummary } from '../projects/types';
 
 const workspaceId = 'orbita-local';
 
@@ -17,6 +17,8 @@ export interface ProjectStore {
   replaceDocuments(projectId: string, documents: ProjectDocument[]): void;
   loadDiagrams(projectId: string): NotesDiagramState[];
   replaceDiagrams(projectId: string, diagrams: NotesDiagramState[]): void;
+  recordArtifactVersion(projectId: string, version: ArtifactVersion): void;
+  loadArtifactVersions(projectId: string, areaId: string, type: ArtifactType, artifactId: string): ArtifactVersion[];
   close(): void;
 }
 
@@ -52,6 +54,13 @@ export function openProjectStore(file: string, notesRoot = 'projects/notes'): Pr
       status TEXT NOT NULL, sources_json TEXT NOT NULL, nodes_json TEXT NOT NULL,
       relationships_json TEXT NOT NULL, layout_json TEXT NOT NULL,
       PRIMARY KEY (workspace_id, project_id, diagram_id),
+      FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, project_id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS artifact_versions (
+      workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, version_id TEXT NOT NULL,
+      artifact_type TEXT NOT NULL CHECK (artifact_type IN ('document', 'diagram')), artifact_id TEXT NOT NULL,
+      area_id TEXT NOT NULL, revision TEXT NOT NULL, created_at TEXT NOT NULL, snapshot_json TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, project_id, version_id),
       FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, project_id) ON DELETE CASCADE
     );
   `);
@@ -174,6 +183,29 @@ export function openProjectStore(file: string, notesRoot = 'projects/notes'): Pr
         database.exec('COMMIT');
       } catch (error) { database.exec('ROLLBACK'); throw error; }
     },
+    recordArtifactVersion: (projectId, version) => {
+      database.prepare(`INSERT OR IGNORE INTO artifact_versions
+        (workspace_id, project_id, version_id, artifact_type, artifact_id, area_id, revision, created_at, snapshot_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        workspaceId, projectId, version.versionId, version.artifactType, version.artifactId, version.areaId,
+        version.revision, version.createdAt, JSON.stringify(version.snapshot),
+      );
+      database.prepare(`DELETE FROM artifact_versions
+        WHERE workspace_id = ? AND project_id = ? AND artifact_type = ? AND artifact_id = ?
+        AND version_id NOT IN (
+          SELECT version_id FROM artifact_versions
+          WHERE workspace_id = ? AND project_id = ? AND artifact_type = ? AND artifact_id = ?
+          ORDER BY created_at DESC LIMIT 20
+        )`).run(workspaceId, projectId, version.artifactType, version.artifactId,
+          workspaceId, projectId, version.artifactType, version.artifactId);
+    },
+    loadArtifactVersions: (projectId, areaId, type, artifactId) => database.prepare(`SELECT version_id, artifact_type, artifact_id, area_id, revision, created_at, snapshot_json
+      FROM artifact_versions WHERE workspace_id = ? AND project_id = ? AND area_id = ? AND artifact_type = ? AND artifact_id = ?
+      ORDER BY created_at DESC`).all(workspaceId, projectId, areaId, type, artifactId).map((row) => ({
+      versionId: String(row.version_id), artifactType: String(row.artifact_type) as ArtifactType, artifactId: String(row.artifact_id),
+      areaId: String(row.area_id), revision: String(row.revision), createdAt: String(row.created_at),
+      snapshot: parseJson<ProjectDocument | NotesDiagramState>(String(row.snapshot_json), {} as ProjectDocument),
+    })),
     close: () => database.close(),
   };
 }

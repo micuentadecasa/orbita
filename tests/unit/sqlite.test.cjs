@@ -21,6 +21,14 @@ test('stores session documents and diagrams in the scoped project database', asy
   assert.equal(storedDiagram.description, 'Variante temporal de Notes');
   assert.equal(storedDiagram.favorite, true);
   assert.deepEqual(storedDiagram.tags, ['variante']);
+  second.recordArtifactVersion('notes-test', {
+    versionId: 'version-1', artifactType: 'diagram', artifactId: 'session-test', areaId: 'architecture',
+    revision: 'diagram-r1', createdAt: '2026-01-02T00:00:00.000Z', snapshot: storedDiagram,
+  });
+  const versions = second.loadArtifactVersions('notes-test', 'architecture', 'diagram', 'session-test');
+  assert.equal(versions.length, 1);
+  assert.equal(versions[0].snapshot.id, 'session-test');
+  assert.equal(second.loadArtifactVersions('notes-test', 'strategy', 'diagram', 'session-test').length, 0);
   second.close();
   await rm(root, { recursive: true, force: true });
 });

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles.css';
 
 import type { ExportFormat, OrbitaBridge } from '../../core/bridge';
-import type { ProjectSummary, ProjectView } from '../../core/projects/types';
+import type { ArtifactType, ArtifactVersion, ProjectSummary, ProjectView } from '../../core/projects/types';
 import { NotesDiagram } from './NotesDiagram';
 import { createLocalVoiceCapture, type LocalVoiceCapture } from './voice';
 
@@ -22,6 +22,11 @@ function App() {
   const [activeView, setActiveView] = useState('diagram');
   const [libraryQuery, setLibraryQuery] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'canonical' | 'temporary'>('all');
+  const [metadataDescription, setMetadataDescription] = useState('');
+  const [metadataTags, setMetadataTags] = useState('');
+  const [metadataClass, setMetadataClass] = useState<'canonical' | 'temporary'>('temporary');
+  const [artifactVersions, setArtifactVersions] = useState<ArtifactVersion[]>([]);
+  const [selectedVersionId, setSelectedVersionId] = useState('');
   const [connectionState, setConnectionState] = useState<ConnectionState>('connecting');
   const [connectionMessage, setConnectionMessage] = useState('Recuperando sesión de OMP…');
   const [command, setCommand] = useState('');
@@ -37,6 +42,11 @@ function App() {
   const voiceCapture = useRef<LocalVoiceCapture | null>(null);
   const voiceStream = useRef<MediaStream | null>(null);
   const voicePreviewTimer = useRef<number | null>(null);
+  const activeDocument = project?.documents.find((document) => document.name === activeView);
+  const activeArtifactType: ArtifactType | null = activeView === 'diagram' ? 'diagram' : activeDocument ? 'document' : null;
+  const activeArtifactId = activeView === 'diagram' ? project?.diagram?.id : activeDocument?.name;
+  const activeArtifact = activeView === 'diagram' ? project?.diagram : activeDocument;
+  const canEditMetadata = Boolean(activeArtifact && activeArtifactType && activeArtifactId && (activeArtifactType === 'document' ? activeDocument?.origin === 'session' : activeArtifactId !== 'notes-components-preview'));
 
   useEffect(() => {
     if (connectionState === 'ready' && !busy) commandInput.current?.focus();
@@ -60,6 +70,30 @@ function App() {
     void window.orbita.getProjects().then(setProjects).catch(() => undefined);
     return () => { disposed = true; unsubscribe(); };
   }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    if (!activeArtifactType || !activeArtifactId || !activeArtifact) {
+      setArtifactVersions([]);
+      setSelectedVersionId('');
+      setMetadataDescription('');
+      setMetadataTags('');
+      setMetadataClass('temporary');
+      return () => { disposed = true; };
+    }
+    setMetadataDescription(activeArtifact.description ?? '');
+    setMetadataTags((activeArtifact.tags ?? []).join(', '));
+    setMetadataClass(activeArtifact.artifactClass ?? 'temporary');
+    void window.orbita.getArtifactVersions(activeArtifactType, activeArtifactId).then((versions) => {
+      if (!disposed) {
+        setArtifactVersions(versions);
+        setSelectedVersionId(versions[0]?.versionId ?? '');
+      }
+    }).catch(() => {
+      if (!disposed) setArtifactVersions([]);
+    });
+    return () => { disposed = true; };
+  }, [activeArtifactType, activeArtifactId, activeArtifact?.updatedAt]);
 
   useEffect(() => {
     let disposed = false;
@@ -160,6 +194,23 @@ function App() {
   };
   const toggleFavorite = async (type: 'document' | 'diagram', id: string, favorite: boolean) => {
     const result = await window.orbita.toggleArtifactFavorite(type, id, favorite);
+    setReply(result.message);
+  };
+  const saveMetadata = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!activeArtifactType || !activeArtifactId || !canEditMetadata) return;
+    const tags = metadataTags.split(',').map((tag) => tag.trim()).filter(Boolean);
+    const result = await window.orbita.updateArtifactMetadata(activeArtifactType, activeArtifactId, {
+      description: metadataDescription,
+      tags,
+      artifactClass: metadataClass,
+    });
+    setReply(result.message);
+  };
+
+  const restoreVersion = async () => {
+    if (!activeArtifactType || !activeArtifactId || !selectedVersionId) return;
+    const result = await window.orbita.restoreArtifactVersion(activeArtifactType, activeArtifactId, selectedVersionId);
     setReply(result.message);
   };
 
@@ -332,7 +383,6 @@ function App() {
     }
   };
 
-  const activeDocument = project?.documents.find((document) => document.name === activeView);
   const sessionDocuments = project?.documents.filter((document) => document.origin === 'session') ?? [];
   const canonicalDocuments = sessionDocuments.filter((document) => (document.artifactClass ?? 'temporary') === 'canonical');
   const temporaryDocuments = sessionDocuments.filter((document) => (document.artifactClass ?? 'temporary') === 'temporary');
@@ -454,32 +504,62 @@ function App() {
             </div>}
           </div>
           {project?.status === 'ready' ? (
-            project.areaId !== 'architecture' ? (
-              <div className="area-empty">
-                <p className="eyebrow">{project.areas?.find((area) => area.areaId === project.areaId)?.title ?? project.areaId}</p>
-                <h3>Área activa: {project.name}</h3>
-                <p>El contexto cambió correctamente. Esta área todavía no contiene artefactos propios y no muestra datos de Arquitectura.</p>
-              </div>
-            ) : activeView === 'diagram' && project.diagram ? (
-              <>
-                <p className="muted artifact-meta">{project.diagram.description ?? 'Diagrama del proyecto.'} · {(project.diagram.artifactClass ?? 'temporary') === 'canonical' ? 'canónico' : 'temporal'}</p>
-                <NotesDiagram diagram={project.diagram} projectName={project.name} />
-              </>
-            ) : activeDocument && (
-              <>
-                <p className="muted">
-                  {activeDocument.origin === 'session' ? `Documento guardado en la sesión · revisión ${activeDocument.revision.slice(0, 12)}${activeDocument.status === 'stale' ? ' · fuentes modificadas; pide actualizarlo' : ''}` : `Revisión consultada: ${activeDocument.revision.slice(0, 12)}`}
-                  {activeDocument.description ? ` · ${activeDocument.description}` : ''}
-                  {activeDocument.artifactClass ? ` · ${activeDocument.artifactClass === 'canonical' ? 'canónico' : 'temporal'}` : ''}
-                </p>
-                {activeDocument.format === 'html' && <p className="muted artifact-meta">Vista previa segura: el HTML se renderiza aislado, sin scripts ni acceso a Órbita.</p>}
-                {activeDocument.format === 'html' ? (
-                  <iframe className="html-preview" title={activeDocument.name} srcDoc={activeDocument.text} sandbox="" />
-                ) : (
-                  <pre className="project-document">{activeDocument.text}</pre>
-                )}
-              </>
-            )
+            <>
+              {canEditMetadata && activeArtifactType && activeArtifactId && (
+                <details className="artifact-editor" open>
+                  <summary>Editar ficha y versiones</summary>
+                  <form onSubmit={(event) => void saveMetadata(event)}>
+                    <label>Descripción
+                      <textarea aria-label="Descripción del artefacto" value={metadataDescription} maxLength={500} onChange={(event) => setMetadataDescription(event.target.value)} />
+                    </label>
+                    <label>Etiquetas
+                      <input aria-label="Etiquetas del artefacto" value={metadataTags} placeholder="arquitectura, temporal" onChange={(event) => setMetadataTags(event.target.value)} />
+                    </label>
+                    <label>Clasificación
+                      <select aria-label="Clasificación del artefacto" value={metadataClass} onChange={(event) => setMetadataClass(event.target.value as 'canonical' | 'temporary')}>
+                        <option value="canonical">Canónico</option>
+                        <option value="temporary">Temporal</option>
+                      </select>
+                    </label>
+                    <div className="artifact-editor-actions">
+                      <button type="submit">Guardar ficha</button>
+                      <select aria-label="Versión del artefacto" value={selectedVersionId} onChange={(event) => setSelectedVersionId(event.target.value)} disabled={artifactVersions.length === 0}>
+                        {artifactVersions.length === 0 ? <option value="">Sin versiones anteriores</option> : artifactVersions.map((version) => <option key={version.versionId} value={version.versionId}>{new Date(version.createdAt).toLocaleString('es-ES')} · {version.revision.slice(0, 8)}</option>)}
+                      </select>
+                      <button type="button" onClick={() => void restoreVersion()} disabled={!selectedVersionId}>Restaurar como borrador</button>
+                    </div>
+                  </form>
+                </details>
+              )}
+              {project.areaId !== 'architecture' && (
+                <div className="area-empty">
+                  <p className="eyebrow">{project.areas?.find((area) => area.areaId === project.areaId)?.title ?? project.areaId}</p>
+                  <h3>Área activa: {project.name}</h3>
+                  <p>El contexto cambió correctamente. Esta área todavía no contiene artefactos propios y no muestra datos de Arquitectura.</p>
+                </div>
+              )}
+              {project.areaId === 'architecture' && activeView === 'diagram' && project.diagram && (
+                <>
+                  <p className="muted artifact-meta">{project.diagram.description ?? 'Diagrama del proyecto.'} · {(project.diagram.artifactClass ?? 'temporary') === 'canonical' ? 'canónico' : 'temporal'}</p>
+                  <NotesDiagram diagram={project.diagram} projectName={project.name} />
+                </>
+              )}
+              {project.areaId === 'architecture' && activeView !== 'diagram' && activeDocument && (
+                <>
+                  <p className="muted">
+                    {activeDocument.origin === 'session' ? `Documento guardado en la sesión · revisión ${activeDocument.revision.slice(0, 12)}${activeDocument.status === 'stale' ? ' · fuentes modificadas; pide actualizarlo' : ''}` : `Revisión consultada: ${activeDocument.revision.slice(0, 12)}`}
+                    {activeDocument.description ? ` · ${activeDocument.description}` : ''}
+                    {activeDocument.artifactClass ? ` · ${activeDocument.artifactClass === 'canonical' ? 'canónico' : 'temporal'}` : ''}
+                  </p>
+                  {activeDocument.format === 'html' && <p className="muted artifact-meta">Vista previa segura: el HTML se renderiza aislado, sin scripts ni acceso a Órbita.</p>}
+                  {activeDocument.format === 'html' ? (
+                    <iframe className="html-preview" title={activeDocument.name} srcDoc={activeDocument.text} sandbox="" />
+                  ) : (
+                    <pre className="project-document">{activeDocument.text}</pre>
+                  )}
+                </>
+              )}
+            </>
           ) : <p className="lead" role="status">{projectError || project?.message || 'Cargando documentos autorizados…'}</p>}
         </section>
       </section>

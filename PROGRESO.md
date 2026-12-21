@@ -136,4 +136,8 @@ T01 continúa pendiente de cierre: verificar expiración, falta de cuota y cierr
 - Se inició la biblioteca editable por proyecto y área: búsqueda semántica sobre título, descripción y etiquetas; filtro Canónicos/Temporales; favoritos persistidos en SQLite y control de apertura independiente del canvas.
 - La biblioteca se muestra también en Estrategia y Presentaciones, pero solo con artefactos del área activa; al cambiar de proyecto o área no arrastra entradas del contexto anterior.
 - Verificación real: búsqueda de `flujo`, favorito persistido para un diagrama temporal, cambio a `Estrategia` sin artefactos de Arquitectura y cambio a `agents_audit` sin entradas de Notes.
-- Próximo paso: añadir edición controlada de metadatos/versiones en la biblioteca; después evaluar tldraw únicamente como capa de canvas, sin sustituir el modelo semántico.
+- Se añadió edición controlada de la ficha: descripción, etiquetas y clasificación canónico/temporal, con validación y alcance por proyecto/área.
+- SQLite guarda hasta 20 versiones anteriores por artefacto con snapshot completo, revisión y fecha; editar o confirmar cambios de diagrama registra la versión previa.
+- La ficha muestra el historial y permite restaurar una versión como nuevo borrador reversible; nunca sobrescribe el artefacto original.
+- Verificación real: se editó la ficha de un C4 temporal, apareció su versión anterior y se restauró como `· restaurado`; la versión queda separada del área activa.
+- Próximo paso: evaluar tldraw únicamente como capa de canvas, sin sustituir el modelo semántico ni las transacciones de edición.

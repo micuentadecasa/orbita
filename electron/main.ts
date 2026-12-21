@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readNotesProject } from '../core/projects/source';
 import { addQueueBetween, createSessionDiagram, notesDiagram, sameDiagramStructure, type NewDiagramInput, type NotesDiagramState } from '../core/projects/notes-diagram';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import { OmpRpcClient, type RpcFrame } from '../runtime/omp/client';
 import { TextCommands } from '../runtime/omp/commands';
 import { recoverCodexSession } from '../runtime/omp/session';
 import type { ConnectionResult, VoiceTranscriptionResult } from '../core/bridge';
-import type { ProjectDocument, ProjectSummary, ProjectView } from '../core/projects/types';
+import type { ArtifactType, ArtifactVersion, ProjectDocument, ProjectSummary, ProjectView } from '../core/projects/types';
 import { mergeSessionDocuments, upsertSessionDocument, type SessionDocumentInput } from '../core/projects/session-documents';
 import { openProjectStore, type ProjectStore, type StoredProject } from '../core/storage/sqlite';
 import { createExportHtml, safeFilename } from '../core/export';
@@ -212,6 +212,105 @@ async function toggleArtifactFavorite(type: 'document' | 'diagram', id: string, 
   await saveSessionDiagrams();
   publishProjectView(await loadProjectView(), undefined, id);
   return { status: 'completed', message: favorite ? `Diagrama «${diagramCatalog[index].title}» añadido a favoritos.` : `Diagrama «${diagramCatalog[index].title}» quitado de favoritos.` };
+}
+
+function recordArtifactVersion(type: ArtifactType, artifact: ProjectDocument | NotesDiagramState): void {
+  if (!projectStore) return;
+  const artifactId = type === 'document' ? (artifact as ProjectDocument).name : (artifact as NotesDiagramState).id;
+  const revision = type === 'document' ? (artifact as ProjectDocument).revision : diagramRevision(artifact as NotesDiagramState);
+  const version: ArtifactVersion = {
+    versionId: randomUUID(),
+    artifactType: type,
+    artifactId,
+    areaId: artifactArea(artifact),
+    revision,
+    createdAt: new Date().toISOString(),
+    snapshot: structuredClone(artifact),
+  };
+  projectStore.recordArtifactVersion(activeProject.projectId, version);
+}
+
+function normalizedMetadata(metadata: { description: string; tags: string[]; artifactClass: 'canonical' | 'temporary' }) {
+  const description = metadata.description.trim().slice(0, 500);
+  const tags = [...new Set(metadata.tags.map((tag) => tag.trim().toLocaleLowerCase('es')).filter(Boolean))].slice(0, 12);
+  if (metadata.tags.some((tag) => tag.trim().length > 48)) throw new Error('Cada etiqueta admite como máximo 48 caracteres.');
+  return { description, tags, artifactClass: artifactClass(metadata.artifactClass) };
+}
+
+async function updateArtifactMetadata(type: ArtifactType, id: string, metadata: { description: string; tags: string[]; artifactClass: 'canonical' | 'temporary' }): Promise<{ status: 'completed' | 'error'; message: string }> {
+  try {
+    const nextMetadata = normalizedMetadata(metadata);
+    if (type === 'document') {
+      const index = sessionDocuments.findIndex((document) => document.name === id && artifactArea(document) === activeProject.areaId);
+      if (index < 0) return { status: 'error', message: 'Solo se pueden editar metadatos de documentos de sesión del área activa.' };
+      recordArtifactVersion('document', sessionDocuments[index]);
+      sessionDocuments[index] = { ...sessionDocuments[index], ...nextMetadata, updatedAt: new Date().toISOString() };
+      await saveSessionDocuments();
+      publishProjectView(await loadProjectView(), sessionDocuments[index].name);
+      return { status: 'completed', message: `Ficha de «${id}» actualizada.` };
+    }
+    if (id === notesDiagram.id) return { status: 'error', message: 'El diagrama base de Notes no se puede modificar.' };
+    const index = diagramCatalog.findIndex((diagram) => diagram.id === id && artifactArea(diagram) === activeProject.areaId);
+    if (index < 0) return { status: 'error', message: 'Diagrama no encontrado en el área activa.' };
+    recordArtifactVersion('diagram', diagramCatalog[index]);
+    diagramCatalog[index] = { ...diagramCatalog[index], ...nextMetadata, updatedAt: new Date().toISOString() };
+    if (activeDiagram.id === id) activeDiagram = diagramCatalog[index];
+    await saveSessionDiagrams();
+    publishProjectView(await loadProjectView(), undefined, id);
+    return { status: 'completed', message: `Ficha de «${diagramCatalog[index].title}» actualizada.` };
+  } catch (error) {
+    return { status: 'error', message: error instanceof Error ? error.message : 'No se pudo actualizar la ficha.' };
+  }
+}
+
+function getArtifactVersions(type: ArtifactType, id: string): ArtifactVersion[] {
+  return projectStore?.loadArtifactVersions(activeProject.projectId, activeProject.areaId, type, id) ?? [];
+}
+
+async function restoreArtifactVersion(type: ArtifactType, id: string, versionId: string): Promise<{ status: 'completed' | 'error'; message: string }> {
+  const version = getArtifactVersions(type, id).find((candidate) => candidate.versionId === versionId);
+  if (!version) return { status: 'error', message: 'Versión no encontrada en el área activa.' };
+  const now = new Date().toISOString();
+  if (type === 'document') {
+    const snapshot = version.snapshot as ProjectDocument;
+    const baseName = `${snapshot.name} · restaurado`;
+    let name = baseName;
+    let suffix = 2;
+    while (sessionDocuments.some((document) => document.name === name)) name = `${baseName} ${suffix++}`;
+    const restored = {
+      ...snapshot,
+      name,
+      origin: 'session' as const,
+      artifactClass: 'temporary' as const,
+      favorite: false,
+      createdAt: now,
+      updatedAt: now,
+      revision: createHash('sha256').update(`${snapshot.text}:${now}`).digest('hex'),
+    };
+    sessionDocuments = [...sessionDocuments, restored];
+    await saveSessionDocuments();
+    activeDocumentName = restored.name;
+    publishProjectView(await loadProjectView(), restored.name);
+    return { status: 'completed', message: `Se creó «${restored.name}» como borrador restaurado.` };
+  }
+  const snapshot = version.snapshot as NotesDiagramState;
+  const restoredId = `${snapshot.id}-restored-${randomUUID().slice(0, 8)}`;
+  const restored = {
+    ...structuredClone(snapshot),
+    id: restoredId,
+    title: `${snapshot.title} · restaurado`,
+    status: 'session-draft' as const,
+    artifactClass: 'temporary' as const,
+    favorite: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  diagramHistory.push(activeDiagram);
+  activeDiagram = restored;
+  diagramCatalog.push(restored);
+  await saveSessionDiagrams();
+  publishProjectView(await loadProjectView(), undefined, restored.id);
+  return { status: 'completed', message: `Se creó «${restored.title}» como borrador restaurado.` };
 }
 
 async function listProjects(): Promise<ProjectSummary[]> {
@@ -427,6 +526,7 @@ async function finishEdit(editId: unknown): Promise<Record<string, unknown>> {
   if (!pendingEdit || editId !== pendingEdit.id) throw new Error('Edición desconocida.');
   if (pendingEdit.steps.length === 0) throw new Error('No se puede confirmar una edición sin pasos.');
   const committed = pendingEdit.state;
+  recordArtifactVersion('diagram', pendingEdit.previous);
   diagramHistory.push(pendingEdit.previous);
   activeDiagram = committed;
   pendingEdit = null;
@@ -470,6 +570,7 @@ async function connectCodex(interactive: boolean): Promise<ConnectionResult | nu
         if (args.operation !== 'add_queue') throw new Error('Operación no autorizada.');
         const patched = addQueueBetween(activeDiagram, resolveDiagramNode(args.from), resolveDiagramNode(args.to));
         if (!patched.changed) throw new Error(patched.message);
+        recordArtifactVersion('diagram', activeDiagram);
         diagramHistory.push(activeDiagram);
         activeDiagram = patched.state;
         activeDocumentName = undefined;
@@ -489,6 +590,7 @@ async function connectCodex(interactive: boolean): Promise<ConnectionResult | nu
         if (args.type === 'document' && typeof args.name === 'string') {
           const index = sessionDocuments.findIndex((document) => document.name === args.name && artifactArea(document) === activeProject.areaId);
           if (index < 0) throw new Error('Documento temporal no encontrado en el área activa.');
+          recordArtifactVersion('document', sessionDocuments[index]);
           sessionDocuments[index] = {
             ...sessionDocuments[index],
             artifactClass: targetClass,
@@ -504,6 +606,7 @@ async function connectCodex(interactive: boolean): Promise<ConnectionResult | nu
         if (args.type === 'diagram' && typeof args.id === 'string') {
           const index = diagramCatalog.findIndex((diagram) => diagram.id === args.id && artifactArea(diagram) === activeProject.areaId);
           if (index < 0) throw new Error('Diagrama no encontrado en el área activa.');
+          recordArtifactVersion('diagram', diagramCatalog[index]);
           const updated = {
             ...diagramCatalog[index],
             artifactClass: targetClass,
@@ -553,6 +656,8 @@ async function connectCodex(interactive: boolean): Promise<ConnectionResult | nu
             format: 'text',
           }),
         } : input;
+        const previousDocument = sessionDocuments.find((document) => document.name === effectiveInput.name && artifactArea(document) === activeProject.areaId);
+        if (previousDocument) recordArtifactVersion('document', previousDocument);
         const result = upsertSessionDocument(
           view.documents.filter((document) => document.origin === 'source'),
           sessionDocuments,
@@ -758,6 +863,23 @@ app.whenReady().then(() => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     if (!owner || event.senderFrame !== owner.webContents.mainFrame || (type !== 'document' && type !== 'diagram') || typeof id !== 'string' || typeof favorite !== 'boolean') throw new Error('Favorito no autorizado.');
     return toggleArtifactFavorite(type, id, favorite);
+  });
+  ipcMain.handle('orbita:update-artifact-metadata', async (event, type: unknown, id: unknown, metadata: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || event.senderFrame !== owner.webContents.mainFrame || (type !== 'document' && type !== 'diagram') || typeof id !== 'string' || typeof metadata !== 'object' || metadata === null) throw new Error('Metadatos no autorizados.');
+    const input = metadata as { description?: unknown; tags?: unknown; artifactClass?: unknown };
+    if (typeof input.description !== 'string' || !Array.isArray(input.tags) || input.tags.some((tag) => typeof tag !== 'string') || (input.artifactClass !== 'canonical' && input.artifactClass !== 'temporary')) throw new Error('Metadatos no válidos.');
+    return updateArtifactMetadata(type, id, { description: input.description, tags: input.tags, artifactClass: input.artifactClass });
+  });
+  ipcMain.handle('orbita:get-artifact-versions', async (event, type: unknown, id: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || event.senderFrame !== owner.webContents.mainFrame || (type !== 'document' && type !== 'diagram') || typeof id !== 'string') throw new Error('Versiones no autorizadas.');
+    return getArtifactVersions(type, id);
+  });
+  ipcMain.handle('orbita:restore-artifact-version', async (event, type: unknown, id: unknown, versionId: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || event.senderFrame !== owner.webContents.mainFrame || (type !== 'document' && type !== 'diagram') || typeof id !== 'string' || typeof versionId !== 'string') throw new Error('Restauración no autorizada.');
+    return restoreArtifactVersion(type, id, versionId);
   });
   ipcMain.handle('orbita:add-project', async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);

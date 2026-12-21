@@ -1,4 +1,4 @@
-import type { ProjectSummary, ProjectView } from './projects/types';
+import type { ArtifactType, ArtifactVersion, ProjectSummary, ProjectView } from './projects/types';
 
 export interface ConnectionResult {
   state: 'ready';
@@ -27,7 +27,10 @@ export type ExportResult =
 export interface OrbitaBridge {
   getProjectView(): Promise<ProjectView>;
   selectArea(areaId: string): Promise<{ status: 'completed' | 'error'; message: string }>;
-  toggleArtifactFavorite(type: 'document' | 'diagram', id: string, favorite: boolean): Promise<{ status: 'completed' | 'error'; message: string }>;
+  toggleArtifactFavorite(type: ArtifactType, id: string, favorite: boolean): Promise<{ status: 'completed' | 'error'; message: string }>;
+  updateArtifactMetadata(type: ArtifactType, id: string, metadata: { description: string; tags: string[]; artifactClass: 'canonical' | 'temporary' }): Promise<{ status: 'completed' | 'error'; message: string }>;
+  getArtifactVersions(type: ArtifactType, id: string): Promise<ArtifactVersion[]>;
+  restoreArtifactVersion(type: ArtifactType, id: string, versionId: string): Promise<{ status: 'completed' | 'error'; message: string }>;
   getProjects(): Promise<ProjectSummary[]>;
   selectProject(id: string): Promise<{ status: 'completed' | 'error'; message: string }>;
   addProject(): Promise<{ status: 'completed' | 'cancelled' | 'error'; message: string; project?: ProjectSummary }>;

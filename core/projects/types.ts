@@ -5,6 +5,17 @@ export type ArtifactClass = 'canonical' | 'temporary';
 export type ProjectDocumentFormat = 'text' | 'html';
 export type ProjectDocumentKind = 'code' | 'app' | 'strategy';
 export type ProjectDocumentStatus = 'current' | 'stale';
+export type ArtifactType = 'document' | 'diagram';
+
+export interface ArtifactVersion {
+  versionId: string;
+  artifactType: ArtifactType;
+  artifactId: string;
+  areaId: string;
+  revision: string;
+  createdAt: string;
+  snapshot: ProjectDocument | NotesDiagramState;
+}
 
 export interface ProjectDocument {
   name: string;
