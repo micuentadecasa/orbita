@@ -126,5 +126,7 @@ T01 continúa pendiente de cierre: verificar expiración, falta de cuota y cierr
 - Verificación real: Notes muestra el diagrama canónico separado de seis borradores temporales. La prueba de exportación genera 240 secciones y dos diagramas SVG embebidos; build/typecheck, 29 pruebas unitarias/integración y E2E pasan.
 - Verificación real adicional: desde la app se creó y abrió `Flux · arquitectura y operación` en `agents_audit` como documento temporal con 12 secciones y descripción semántica; tras reiniciar la app siguió visible en `DOCUMENTOS · TEMPORALES`.
 - Verificación real adicional: se corrigió desde la app `agents_audit · C4 nivel 2 · contenedores` a canónico de Arquitectura; tras reiniciar permanece en `DIAGRAMAS · CANÓNICOS` y muestra su descripción.
-- Observación pendiente: el elemento `Flux · arquitectura y operación` que se ve en el menú sigue siendo el documento de sesión textual; no debe confundirse con un archivo `.html`. El plan ahora exige distinguir y persistir el artefacto HTML exportado con sus SVG embebidos y vínculo al documento origen.
-- Próximo paso: convertir el exportador en un artefacto HTML visible/persistente, no solo en un botón de exportación.
+- Se convirtió desde la app `Flux · arquitectura y operación` en `Flux · arquitectura y operación.html`, un artefacto persistente con vista previa segura y 2 SVG embebidos del área Arquitectura; no se ejecuta HTML generado dentro de Órbita.
+- Verificación real: el artefacto tiene extensión `.html`, contiene `<!doctype html>`, dos etiquetas `<svg>` y conserva el documento origen en `sourceArtifactName`; permanece separado del documento de sesión textual.
+- El commit `f8d50466a5` se publicó en `git@github.com:micuentadecasa/orbita.git` en `main` mediante `--force-with-lease`, sustituyendo el commit inicial remoto porque el usuario lo autorizó.
+- Próximo paso: seguir con la revisión de la vista HTML y su exportación a una ruta elegida por el usuario.
